@@ -162,5 +162,13 @@ Probado sin ventana en las entradas 5-6.
 
 ## Subwoofer (fuera del repo)
 
-En `50-komplete-sub.conf`: estéreo por las salidas 3-4 y corte a **80 Hz**
-(a 120 Hz retumbaba). Medido: 60 Hz pasa a -2,4 dB y 160 Hz queda a -24 dB.
+Es un **JBL SUB200/230** activo: entradas de línea L/R (pasan por su filtro
+interno, fijo, sin mando de corte), LFE (se salta el filtro) y bornes SPEAKER
+LEVEL IN/OUT, que solo dejan pasar la señal de un amplificador externo: **no
+amplifican satélites** (las NS-10 necesitan amplificador propio).
+
+En `50-komplete-sub.conf`, el mismo 2026-12-09: estéreo por las salidas 3-4 con
+corte a 120 Hz, luego a 80 Hz (retumbaba) y al final **sin filtro**, porque el sub
+ya filtra en sus entradas L/R. Medido sin filtro: 60, 160 y 1.000 Hz salen por 3-4
+al mismo nivel que por 1-2. Si vuelve a retumbar, la otra opción es la entrada LFE
+del sub con el filtro de PipeWire (ajustable) en mono por una salida.
