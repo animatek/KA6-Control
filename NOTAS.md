@@ -29,7 +29,7 @@ la escucha directa por hardware: entrada a salida sin pasar por el ordenador. En
 ALSA el Mute sale invertido: `on` = suena, `off` = silenciado.
 
 Prueba: sinte en las entradas 1-2 (-3 dB), monitores en las salidas 1-2, el
-subwoofer en la 4 y nada en la 3. El ordenador no mandaba nada a ninguna salida
+subwoofer en la 4 y nada en la 3 (después el sub pasó a las salidas 3-4). El ordenador no mandaba nada a ninguna salida
 (medido), así que todo lo oído venía de la escucha directa.
 
 | Paso | Qué se mandó (en orden) | Qué se oyó |

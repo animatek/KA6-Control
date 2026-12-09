@@ -50,7 +50,8 @@ Python 3 + PySide6 + numpy (ya instalados en el sistema). Necesita `amixer`,
 ## Config de audio relacionada (fuera del repo)
 
 `~/.config/pipewire/pipewire.conf.d/50-komplete-sub.conf`: la salida
-"Komplete + Sub" y el filtro del subwoofer JBL en la salida 4. Cuando el panel
+"Komplete + Sub" y el filtro del subwoofer JBL, en estéreo por las salidas 3-4
+(hasta el 2026-12-09 iba en mono solo por la 4). Cuando el panel
 gestione el enrutado, ese archivo pasará a generarlo él.
 
 ## Changelog

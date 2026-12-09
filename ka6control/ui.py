@@ -761,8 +761,13 @@ class MainWindow(QMainWindow):
 
         self.read_volumes()
 
-        # cada 5 s: si la escucha por software se ha caído (PipeWire reiniciado), volver a ponerla
+        # cada 5 s: si PipeWire se ha reiniciado, los medidores mueren con él
         self._tick += 1
+        if self._tick % 5 == 0 and (not self.readers
+                                    or any(not r.isRunning() for r in self.readers)):
+            self.start_meters()
+
+        # cada 5 s: si la escucha por software se ha caído (PipeWire reiniciado), volver a ponerla
         if self._software() and self._tick % 5 == 0:
             want = {p for p, on in self.state["escucha_directa"].items() if on}
             found = softmon.running()
