@@ -198,8 +198,10 @@ mientras se mueve y, al soltar, guarda el valor en `50-komplete-sub.conf`.
    nunca bajaron el sonido (los medidores leen antes del volumen y no lo dejaban
    ver). Ahora el panel escribe los dos con el mismo valor (no se multiplican:
    comprobado en la entrada 1) y los iguala si algo cambia solo `channelVolumes`
-   (KDE, WirePlumber al restaurar). **Pendiente de confirmar de oído.**
+   (KDE, WirePlumber al restaurar). **Confirmado de oído el 2026-12-09:** los
+   faders de salida bajan los monitores.
    Nota: `params = [ "monitor.channel-volumes" true ]` hace que el monitor aplique
    `channelVolumes` por su cuenta: no sirve para medir lo que sale por el cable.
 
-El fader de volumen del recuadro Subwoofer usa lo mismo sobre el nodo `subwoofer`.
+El fader de volumen del recuadro Subwoofer usa lo mismo sobre el nodo `subwoofer`; **confirmado de oído** el
+2026-12-09: baja el sub.
