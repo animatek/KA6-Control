@@ -59,6 +59,12 @@ El panel cambia ese corte en caliente y lo reescribe en el archivo: solo los cua
 `"Freq" = N`, y nada si el archivo no tiene exactamente cuatro. Si se cambia la
 forma del filtro a mano, mantener los nombres `lpL1`, `lpL2`, `lpR1` y `lpR2`. 
 
+`~/.config/wireplumber/wireplumber.conf.d/53-ka6-nombres.conf`: los nombres de
+los canales que ven Bitwig y las demás apps (`node.channel-names`): «Monitor L/R»,
+«Sub L/R», «Salida 5/6» y «Entrada 1-6» en vez de `AUX0-AUX5`. El enrutado va por
+posición (AUX), así que no depende de estos nombres; nada debe enlazar por nombre
+de puerto. Si cambia lo que hay conectado, se cambian aquí y en `OUT_NAMES` de `ui.py`.
+
 ## Changelog
 
 Al terminar un cambio relevante, se apunta en el changelog compartido con

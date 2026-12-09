@@ -260,14 +260,17 @@ class Strip(QFrame):
     """Un canal como en el mezclador de Bitwig: cabecera de color, medidor,
     botón M, fila de valores, fader de caja y franja de color abajo."""
 
-    def __init__(self, n: int, parent=None):
+    def __init__(self, n: int, name: str | None = None, parent=None):
         super().__init__(parent)
         self.setObjectName("strip")
         color = PAIR_COLORS[(n - 1) // 2 % len(PAIR_COLORS)]
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
-        head = QLabel(str(n))
+        # como en Bitwig: el nombre arriba y el número del canal debajo, en pequeño
+        head = QLabel(f'{name}<br><span style="font-size:11pt; font-weight:600">{n}</span>'
+                      if name else f'{n}<br><span style="font-size:11pt"> </span>')
+        head.setTextFormat(Qt.RichText)
         head.setObjectName("stripHead")
         head.setAlignment(Qt.AlignCenter)
         head.setStyleSheet(f"background: {color};")
@@ -307,13 +310,18 @@ class Strip(QFrame):
         self.fader.update()
 
 
-def meter_group(title: str) -> tuple[QFrame, list[Strip], list[QPushButton]]:
+# nombre de cada pareja en la cabecera (None: solo el número)
+OUT_NAMES = ("Monitores", "Monitores", "Sub", "Sub", None, None)
+
+
+def meter_group(title: str, names=(None,) * CHANNELS
+                ) -> tuple[QFrame, list[Strip], list[QPushButton]]:
     """Canales con medidor, mute y fader, y un botón «Estéreo» debajo de cada pareja."""
     box = card(title)
     grid = QGridLayout()
     grid.setHorizontalSpacing(4)
     grid.setVerticalSpacing(6)
-    strips = [Strip(i + 1) for i in range(CHANNELS)]
+    strips = [Strip(i + 1, names[i]) for i in range(CHANNELS)]
     grid.addWidget(DbScale(strips[0].meter), 0, 0)
     for i, st in enumerate(strips):
         grid.addWidget(st, 0, i + 1)
@@ -402,7 +410,7 @@ QLabel#cardTitle {{ background: {G4}; color: {TXT_2}; font-weight: 700; font-siz
                     padding: 6px 16px; border-bottom: 1px solid {G0};
                     border-top-left-radius: 4px; border-top-right-radius: 4px; }}
 QFrame#strip {{ background: {G3}; border: 1px solid {G0}; }}
-QLabel#stripHead {{ color: {G0}; font-weight: 800; font-size: 14pt; padding: 4px 0; }}
+QLabel#stripHead {{ color: {G0}; font-weight: 800; font-size: 13pt; padding: 3px 0; }}
 QLabel#key {{ color: {TXT_3}; }}
 QLabel#val {{ font-weight: 600; }}
 QLabel#title {{ font-size: 22pt; font-weight: 800; color: {TXT}; }}
@@ -606,7 +614,7 @@ class MainWindow(QMainWindow):
         meters = QHBoxLayout()
         meters.setSpacing(18)
         box_in, self.s_in, self.l_in = meter_group("Entradas")
-        box_out, self.s_out, self.l_out = meter_group("Salidas")
+        box_out, self.s_out, self.l_out = meter_group("Salidas", OUT_NAMES)
         self._linking = False
         self.m_in = [st.meter for st in self.s_in]
         self.m_out = [st.meter for st in self.s_out]

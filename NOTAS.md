@@ -205,3 +205,16 @@ mientras se mueve y, al soltar, guarda el valor en `50-komplete-sub.conf`.
 
 El fader de volumen del recuadro Subwoofer usa lo mismo sobre el nodo `subwoofer`; **confirmado de oído** el
 2026-12-09: baja el sub.
+
+## Nombres de los canales en Bitwig (2026-12-09)
+
+En pro-audio los puertos se llaman `capture_AUX0..5` / `playback_AUX0..5`, y Bitwig
+(por JACK de PipeWire) los enseña como «Pro capture_AUX0». PipeWire 1.6 admite
+`node.channel-names` en los nodos: probado primero en un `pw-loopback` de prueba
+(«playback_Monitor L») y luego puesto a la tarjeta con una regla de WirePlumber
+(`53-ka6-nombres.conf`). Tras reiniciar WirePlumber, `jack_lsp` da
+`Komplete Audio 6 Pro:playback_Monitor L`... y los enlaces del sub (AUX2-3 → Sub L/R),
+de «Komplete + Sub» (AUX0-1 → Monitor L/R) y de los medidores siguen igual: van por
+posición. «Pro» sale de `node.description` («Komplete Audio 6 Pro»); no se ha tocado.
+Pendiente: verlo en Bitwig (un proyecto guardado con los nombres viejos tendrá que
+volver a elegir entradas y salidas).
