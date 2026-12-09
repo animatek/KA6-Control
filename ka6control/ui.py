@@ -256,9 +256,49 @@ class ValueRow(QWidget):
         p.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
 
 
+class HeadButton(QPushButton):
+    """Cabecera de color del canal, que es su mute: nombre arriba y número
+    debajo; silenciada se vuelve gris y pone MUTE en lugar del número."""
+
+    def __init__(self, n: int, name: str | None, color: str, parent=None):
+        super().__init__(parent)
+        self.n, self.name, self.color = n, name, color
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Clic: mute (silencia el canal y recuerda su nivel)")
+        self.setFixedHeight(48)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def paintEvent(self, _ev) -> None:
+        p = QPainter(self)
+        muted, on = self.isChecked(), self.isEnabled()
+        bg = QColor(G4 if muted or not on else self.color)
+        if self.underMouse() and on:
+            bg = bg.lighter(112)
+        p.fillRect(self.rect(), bg)
+        ink = QColor(TXT_3 if muted else (G0 if on else TXT_5))
+        top = QRectF(0, 2, self.width(), self.height() * 0.55)
+        bottom = QRectF(0, self.height() * 0.52, self.width(), self.height() * 0.45)
+        f = QFont(self.font())
+        f.setPointSizeF(13)
+        f.setWeight(QFont.ExtraBold)
+        p.setFont(f)
+        p.setPen(ink)
+        p.drawText(top if self.name or muted else self.rect(),
+                   Qt.AlignCenter, self.name or str(self.n))
+        f.setPointSizeF(11)
+        f.setWeight(QFont.Bold if muted else QFont.DemiBold)
+        p.setFont(f)
+        if muted:
+            p.setPen(QColor(AMBAR))
+            p.drawText(bottom, Qt.AlignCenter, "MUTE")
+        elif self.name:
+            p.drawText(bottom, Qt.AlignCenter, str(self.n))
+
+
 class Strip(QFrame):
-    """Un canal como en el mezclador de Bitwig: cabecera de color, medidor,
-    botón M, fila de valores, fader de caja y franja de color abajo."""
+    """Un canal como en el mezclador de Bitwig: cabecera de color (que hace de
+    mute), medidor, fila de valores, fader de caja y franja de color abajo."""
 
     def __init__(self, n: int, name: str | None = None, parent=None):
         super().__init__(parent)
@@ -267,22 +307,16 @@ class Strip(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
-        # como en Bitwig: el nombre arriba y el número del canal debajo, en pequeño
-        head = QLabel(f'{name}<br><span style="font-size:11pt; font-weight:600">{n}</span>'
-                      if name else f'{n}<br><span style="font-size:11pt"> </span>')
-        head.setTextFormat(Qt.RichText)
-        head.setObjectName("stripHead")
-        head.setAlignment(Qt.AlignCenter)
-        head.setStyleSheet(f"background: {color};")
-        lay.addWidget(head)
+        foot = QFrame()  # franja de color de abajo; se apaga con el mute
+        foot.setFixedHeight(4)
+        foot.setStyleSheet(f"background: {color}; border: none;")
+        # la cabecera de color es también el mute (como apagar una pista en Bitwig)
+        self.mute = HeadButton(n, name, color)
+        self.mute.toggled.connect(lambda on: foot.setStyleSheet(
+            f"background: {G5 if on else color}; border: none;"))
+        lay.addWidget(self.mute)
         self.meter = Meter(str(n))
         lay.addWidget(self.meter, 1)
-        self.mute = QPushButton("M")
-        self.mute.setObjectName("mute")
-        self.mute.setCheckable(True)
-        self.mute.setCursor(Qt.PointingHandCursor)
-        self.mute.setToolTip("Mute: silencia este canal y recuerda su nivel")
-        lay.addWidget(self.mute)
         self.value = ValueRow()
         lay.addWidget(self.value)
         self.fader = Fader()
@@ -293,9 +327,6 @@ class Strip(QFrame):
         fbox.setContentsMargins(6, 0, 6, 0)
         fbox.addWidget(self.fader)
         lay.addLayout(fbox)
-        foot = QFrame()
-        foot.setFixedHeight(4)
-        foot.setStyleSheet(f"background: {color}; border: none;")
         lay.addWidget(foot)
         self.meter.on_peak = self._peak
         self.fader.valueChanged.connect(self._fader)
@@ -425,8 +456,6 @@ QPushButton#toggle {{ min-width: 130px; padding: 7px 18px; }}
 QPushButton#toggle:checked, QPushButton#mode:checked, QPushButton#link:checked {{
                background: {AZUL}; color: white; border-color: {AZUL_H}; }}
 QPushButton#link {{ font-size: 12pt; padding: 3px 8px; }}
-QPushButton#mute {{ margin: 0 6px; padding: 2px 0; font-weight: 800; }}
-QPushButton#mute:checked {{ background: {AMBAR}; color: {G0}; border-color: {AMBAR}; }}
 QLabel#faderValue {{ color: {AZUL_C}; font-size: 13pt; font-weight: 600; }}
 QSlider::groove:horizontal {{ background: {G0}; height: 6px; border: 1px solid {G5}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {AZUL}; border-radius: 2px; }}
