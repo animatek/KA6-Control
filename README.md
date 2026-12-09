@@ -25,6 +25,11 @@ No es un driver: en Linux la tarjeta ya funciona con el driver de clase USB Audi
 Requiere Python 3, PySide6, numpy, PipeWire (con `pw-record`, `pw-dump`, `pw-cli`)
 y alsa-utils (`amixer`). Lo que se ha averiguado de la tarjeta está en [NOTAS.md](NOTAS.md).
 
+## Licencia
+
+**GPL-3.0-or-later** ([LICENSE](LICENSE)). El logo de Animatek (`ka6control/logo.svg`)
+no entra en la licencia: es la marca del proyecto.
+
 ## Aviso
 
 Proyecto independiente de [Animatek](https://animatek.net). No está hecho, apoyado
