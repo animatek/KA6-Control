@@ -11,7 +11,9 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QMainWindow, QPushButton, QSizePolicy, QSlider,
                                QVBoxLayout, QWidget)
 
-from . import device, state
+import time
+
+from . import device, softmon, state
 from .meters import CHANNELS, MeterReader
 
 # Paleta de Animatek (la del tema de WordPress)
@@ -281,6 +283,15 @@ QPushButton#toggle {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BO
                       min-width: 130px; }}
 QPushButton#toggle:checked {{ background: {AZUL}; color: white; border-color: {AZUL}; }}
 QPushButton#toggle:disabled {{ color: {BORDE}; }}
+QPushButton#mode {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BORDE};
+                    border-radius: 8px; padding: 6px 12px; font-weight: 700; }}
+QPushButton#mode:checked {{ background: {AMBAR}; color: {FONDO}; border-color: {AMBAR}; }}
+QSlider::groove:horizontal {{ background: {SUAVE}; height: 6px; border-radius: 3px; }}
+QSlider::sub-page:horizontal {{ background: {AMBAR}; border-radius: 3px; }}
+QSlider::handle:horizontal {{ background: {TEXTO}; border: 2px solid {AMBAR};
+                              width: 14px; height: 22px; margin: -9px 0; border-radius: 4px; }}
+QSlider::groove:horizontal:disabled {{ background: {BORDE}; }}
+QSlider::sub-page:horizontal:disabled {{ background: {BORDE}; }}
 QLabel#faderValue {{ color: {AMBAR}; font-size: 12pt; font-weight: 600; }}
 QSlider::groove:vertical {{ background: {FONDO}; width: 6px; border-radius: 3px; }}
 QSlider::sub-page:vertical {{ background: {FONDO}; border-radius: 3px; }}
@@ -342,12 +353,27 @@ class MainWindow(QMainWindow):
         c.layout().addStretch(1)
         info.addWidget(c, 2)
 
-        c = card("Escucha directa")
+        c = card("Escucha de las entradas 1-2")
         grid = QGridLayout()
         grid.setHorizontalSpacing(18)
         grid.setVerticalSpacing(10)
+        k = QLabel("Modo")
+        k.setObjectName("key")
+        grid.addWidget(k, 0, 0)
+        modes = QHBoxLayout()
+        modes.setSpacing(6)
+        self.mode_btns: dict[str, QPushButton] = {}
+        for mode, text in (("hardware", "Hardware"), ("software", "Software")):
+            b = QPushButton(text)
+            b.setObjectName("mode")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _c, m=mode: self.on_mode(m))
+            modes.addWidget(b)
+            self.mode_btns[mode] = b
+        grid.addLayout(modes, 0, 1)
         self.monitor_btns: dict[str, QPushButton] = {}
-        for r, pair in enumerate(device.PAIRS):
+        for r, pair in enumerate(device.PAIRS, start=1):
             k = QLabel(f"Salidas {pair}")
             k.setObjectName("key")
             b = QPushButton()
@@ -358,10 +384,28 @@ class MainWindow(QMainWindow):
             grid.addWidget(k, r, 0)
             grid.addWidget(b, r, 1)
             self.monitor_btns[pair] = b
+        k = QLabel("Nivel")
+        k.setObjectName("key")
+        grid.addWidget(k, 3, 0)
+        lvl = QHBoxLayout()
+        self.level = QSlider(Qt.Horizontal)
+        self.level.setObjectName("level")
+        self.level.setRange(FADER_MIN, 0)
+        self.level.setSingleStep(5)
+        self.level.setPageStep(30)
+        self.level.setCursor(Qt.PointingHandCursor)
+        self.level_value = QLabel(fader_text(0))
+        self.level_value.setObjectName("faderValue")
+        self.level_value.setMinimumWidth(80)
+        lvl.addWidget(self.level, 1)
+        lvl.addWidget(self.level_value)
+        grid.addLayout(lvl, 3, 1)
+        self.level.valueChanged.connect(self.on_level)
+        self.level.sliderReleased.connect(lambda: state.save(self.state))
         c.layout().addLayout(grid)
-        note = QLabel("La entrada suena directa en esas salidas,\nsin pasar por el ordenador.")
-        note.setObjectName("note")
-        c.layout().addWidget(note)
+        self.monitor_note = QLabel()
+        self.monitor_note.setObjectName("note")
+        c.layout().addWidget(self.monitor_note)
         c.layout().addStretch(1)
         info.addWidget(c, 1)
         v.addLayout(info)
@@ -381,8 +425,9 @@ class MainWindow(QMainWindow):
         self.vol_timer.setInterval(40)
         self.vol_timer.timeout.connect(self.flush_volumes)
         for st in self.s_in:
-            st.fader.setToolTip("Volumen de lo que recibe el ordenador (Bitwig, OBS…).\n"
-                                "No cambia la escucha directa: esa va por dentro de la tarjeta.")
+            st.fader.setToolTip("Volumen de lo que recibe el ordenador (Bitwig, OBS…\n"
+                                "y la escucha por software). No cambia la escucha por\n"
+                                "hardware: esa va por dentro de la tarjeta.")
         for side, strips in (("in", self.s_in), ("out", self.s_out)):
             for st in strips:
                 st.fader.valueChanged.connect(lambda _v, sd=side: self.on_fader(sd))
@@ -395,6 +440,9 @@ class MainWindow(QMainWindow):
         self.card_id: str | None = None
         self.state = state.load()
         self._applying = False
+        self._seen_card = False  # la primera conexión no reinicia la escucha
+        self.sw_nodes: dict[str, int] = {}  # pareja -> id del nodo del pw-loopback
+        self._tick = 0
         self._sync_monitor_buttons()
 
         self.timer = QTimer(self)
@@ -470,29 +518,97 @@ class MainWindow(QMainWindow):
         self._applying = False
 
     # -- escucha directa --
+    def _software(self) -> bool:
+        return self.state["modo"] == "software"
+
     def _sync_monitor_buttons(self) -> None:
         self._applying = True
+        ok = self.card_id is not None
         for pair, b in self.monitor_btns.items():
             on = self.state["escucha_directa"][pair]
             b.setChecked(on)
             b.setText("Activada" if on else "Apagada")
-            b.setEnabled(self.card_id is not None)
+            b.setEnabled(ok)
+        for mode, b in self.mode_btns.items():
+            b.setChecked(self.state["modo"] == mode)
+            b.setEnabled(ok)
+        self.level.setValue(self.state["nivel_software"])
+        self.level_value.setText(fader_text(self.state["nivel_software"]))
+        self.level.setEnabled(ok and self._software())
+        self.monitor_note.setText(
+            "Por PipeWire: con nivel propio,\nunos 10-15 ms de retardo." if self._software()
+            else "Por dentro de la tarjeta: sin retardo.\nNivel fijo (lo marca la ganancia).")
         self._applying = False
 
-    def apply_monitor_state(self) -> None:
-        """Pone en la tarjeta lo que el panel recuerda (al abrir o reconectar)."""
+    def apply_monitor_state(self, restart: bool = False) -> None:
+        """Pone en la tarjeta lo que el panel recuerda (al abrir, reconectar o cambiar).
+
+        El orden evita oír la entrada dos veces: al pasar a software se apaga
+        primero el hardware, y al volver a hardware se para primero el software.
+        """
         if not self.card_id:
             return
+        sw = self._software()
+        if not sw:
+            self.apply_software(restart)
         for pair, on in self.state["escucha_directa"].items():
-            device.set_direct_monitor(self.card_id, pair, on)
+            device.set_direct_monitor(self.card_id, pair, on and not sw)
+        if sw:
+            self.apply_software(restart)
+
+    def apply_software(self, restart: bool = False) -> None:
+        """Arranca o para los pw-loopback según el modo y las parejas."""
+        found = softmon.running()
+        nodes = device.find_pw_nodes()
+        stopped = False
+        for pair, on in self.state["escucha_directa"].items():
+            want = self._software() and on
+            if pair in found and (not want or restart):
+                softmon.stop(pair, found)
+                found.pop(pair)
+                stopped = True
+            if want and pair not in found and nodes.source and nodes.sink:
+                if stopped:
+                    time.sleep(0.2)  # que el anterior suelte su nodo
+                softmon.start(pair, nodes.source, nodes.sink)
+                nid = softmon.wait_for(pair)
+                if nid is not None:
+                    found[pair] = (nid, None)
+        self.sw_nodes = {p: nid for p, (nid, _pid) in found.items()}
+        lin = fader_to_linear(self.state["nivel_software"])
+        for nid in self.sw_nodes.values():
+            softmon.set_level(nid, lin)
+
+    def on_mode(self, mode: str) -> None:
+        if self._applying or not self.card_id or mode == self.state["modo"]:
+            self._sync_monitor_buttons()
+            return
+        self.state["modo"] = mode
+        state.save(self.state)
+        self.apply_monitor_state()
+        self._sync_monitor_buttons()
 
     def on_monitor_toggled(self, pair: str, on: bool) -> None:
         if self._applying or not self.card_id:
             return
-        if device.set_direct_monitor(self.card_id, pair, on):
-            self.state["escucha_directa"][pair] = on
-            state.save(self.state)
+        self.state["escucha_directa"][pair] = on
+        if self._software():
+            self.apply_software()
+        elif not device.set_direct_monitor(self.card_id, pair, on):
+            self.state["escucha_directa"][pair] = not on
+        state.save(self.state)
         self._sync_monitor_buttons()
+
+    def on_level(self, v: int) -> None:
+        self.level_value.setText(fader_text(v))
+        if self._applying:
+            return
+        self.state["nivel_software"] = v
+        lin = fader_to_linear(v)
+        for nid in self.sw_nodes.values():
+            softmon.set_level(nid, lin)
+        if not self.level.isSliderDown():
+            state.save(self.state)
 
     def closeEvent(self, ev) -> None:
         self.stop_meters()
@@ -506,7 +622,9 @@ class MainWindow(QMainWindow):
             self.connected = now_connected
             self.card_id = s.card_id
             if now_connected:
-                self.apply_monitor_state()
+                # al reconectar, los pw-loopback se quedan sin destino: rearrancarlos
+                self.apply_monitor_state(restart=self._seen_card)
+                self._seen_card = True
                 self.find_volume_nodes()
                 self.start_meters()
             else:
@@ -558,6 +676,15 @@ class MainWindow(QMainWindow):
         self.g_rate.set("rates", " · ".join(khz(r) for r in rates) or "—")
 
         self.read_volumes()
+
+        # cada 5 s: si la escucha por software se ha caído (PipeWire reiniciado), volver a ponerla
+        self._tick += 1
+        if self._software() and self._tick % 5 == 0:
+            want = {p for p, on in self.state["escucha_directa"].items() if on}
+            found = softmon.running()
+            self.sw_nodes = {p: nid for p, (nid, _pid) in found.items()}
+            if want - set(found):
+                self.apply_software()
 
         # La escucha directa no se lee de ALSA (su caché miente, NOTAS.md):
         # los botones muestran lo que el panel puso.

@@ -42,7 +42,8 @@ Python 3 + PySide6 + numpy (ya instalados en el sistema). Necesita `amixer`,
 - `ka6control/device.py`: lee la tarjeta (sysfs, `/proc/asound`, `amixer`, PipeWire).
 - `ka6control/meters.py`: medidores con `pw-record` en crudo (6 canales AUX0-AUX5).
 - `ka6control/ui.py`: la ventana (Qt). Letra grande y la paleta de Animatek.
-- `ka6control/state.py`: el estado que el panel recuerda (escucha directa).
+- `ka6control/state.py`: el estado que el panel recuerda (escucha, modo y nivel).
+- `ka6control/softmon.py`: la escucha por software (`pw-loopback` por pareja).
 - `NOTAS.md`: lo que se sabe de la tarjeta: hallazgos, preguntas abiertas.
 - `terceros/ni-instaladores/`: drivers, actualizadores y paneles de NI (Mac y PC).
 

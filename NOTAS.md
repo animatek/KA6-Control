@@ -115,3 +115,24 @@ solo los mutes de la escucha directa. El volumen es el de PipeWire: la propiedad
 - Los medidores de salida leen el monitor del nodo, que va **antes** del volumen
   (`monitorVolumes` a 1): enseñan lo que manda el ordenador, no lo que sale tras
   el fader.
+
+## Escucha por software (2026-12-09)
+
+La escucha directa por hardware no tiene nivel, así que el panel ofrece la
+alternativa por PipeWire: un `pw-loopback` por pareja de salidas encendida,
+de las entradas 1-2 (AUX0-AUX1) a AUX0-AUX1 o AUX2-AUX3, con nivel propio
+(`channelVolumes` del nodo de salida del loopback).
+
+- Lee la entrada, nunca el monitor de la salida: no se cierra el bucle del 09/12.
+- Al pasar a software se apaga primero el hardware, y al volver a hardware se para
+  primero el software: no se oye la entrada dos veces.
+- Los procesos van en su propia sesión y sobreviven al panel. El panel los
+  encuentra por `node.name` (`ka6.escucha-sw.12` y `.34`); **el pid está en el
+  cliente** (`client.id` del nodo -> `application.process.id`), no en el nodo.
+- Con `node.dont-reconnect`, si la tarjeta se desconecta se quedan sin destino:
+  el panel los rearranca al reconectar, y cada 5 s vuelve a ponerlos si faltan.
+- Pasan por el volumen de entrada de PipeWire (los faders de entrada sí les afectan).
+- Retardo: el de un ciclo más de PipeWire (256 muestras = 5,3 ms) sobre el de ida y
+  vuelta de la tarjeta; en total unos 10-15 ms.
+- Probado sin ventana: cambio de modo, parejas, nivel (-12 dB = 0,251), reabrir el
+  panel sin duplicar y parada al volver a hardware. 1 xrun en toda la prueba.
