@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 import time
 
@@ -415,6 +416,8 @@ class InfoGrid(QGridLayout):
         self.setHorizontalSpacing(18)
         self.setVerticalSpacing(8)
         self._vals: dict[str, QLabel] = {}
+        self._keys: list[QLabel] = []
+        self.setColumnStretch(1, 1)  # el hueco que sobre, para los valores
 
     def row(self, key: str, label: str) -> None:
         r = self.rowCount()
@@ -423,8 +426,8 @@ class InfoGrid(QGridLayout):
         v = QLabel("—")
         v.setObjectName("val")
         v.setTextFormat(Qt.RichText)
-        v.setWordWrap(True)  # si la ventana es estrecha, baja de línea en vez de forzar ancho
         self.addWidget(k, r, 0, Qt.AlignTop)
+        self._keys.append(k)
         self.addWidget(v, r, 1)
         self._vals[key] = v
 
@@ -531,16 +534,15 @@ class MainWindow(QMainWindow):
         self.status = QLabel()
         self.status.setObjectName("status")
         self.status.setTextFormat(Qt.RichText)
+        self.status.setWordWrap(True)  # en ventana estrecha baja de línea
+        self.status.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         head.setSpacing(14)
         head.addWidget(logo_label(40))
         head.addWidget(title)
-        head.addStretch(1)
-        head.addWidget(self.status)
+        head.addWidget(self.status, 1)  # con todo el hueco: solo baja de línea si no cabe
         v.addLayout(head)
 
-        # fila de información
-        info = QHBoxLayout()
-        info.setSpacing(18)
+        # fila de información (se recoloca según el ancho: ver reflow)
 
         c = card("Reloj")
         self.g_clock = InfoGrid()
@@ -549,7 +551,9 @@ class MainWindow(QMainWindow):
         self.g_clock.row("spdif", "S/PDIF válido")
         c.layout().addLayout(self.g_clock)
         c.layout().addStretch(1)
-        left = QVBoxLayout()
+        leftw = QWidget()
+        left = QVBoxLayout(leftw)
+        left.setContentsMargins(0, 0, 0, 0)
         left.setSpacing(18)
         left.addWidget(c, 1)
 
@@ -561,7 +565,7 @@ class MainWindow(QMainWindow):
         self.sub_cut.setObjectName("level")
         self.sub_cut.setRange(subwoofer.MIN_HZ // 5, subwoofer.MAX_HZ // 5)  # pasos de 5 Hz
         self.sub_cut.setPageStep(2)
-        self.sub_cut.setMinimumWidth(160)
+        self.sub_cut.setMinimumWidth(100)
         self.sub_cut.setCursor(Qt.PointingHandCursor)
         self.sub_cut.setToolTip("Paso bajo del subwoofer. Cambia en caliente;\n"
                                 "al soltar se guarda en 50-komplete-sub.conf.")
@@ -578,7 +582,7 @@ class MainWindow(QMainWindow):
         self.sub_vol = Fader()
         self.sub_vol.setOrientation(Qt.Horizontal)
         self.sub_vol.setObjectName("level")
-        self.sub_vol.setMinimumWidth(160)
+        self.sub_vol.setMinimumWidth(100)
         self.sub_vol.setToolTip("Volumen de la salida «Subwoofer». Doble clic: 0 dB.")
         self.sub_vol_value = QLabel("—")
         self.sub_vol_value.setObjectName("faderValue")
@@ -593,7 +597,6 @@ class MainWindow(QMainWindow):
         self.sub_cut.sliderReleased.connect(self.save_sub_cut)
         self.sub_node: int | None = None
         left.addWidget(c)
-        info.addLayout(left, 1)
 
         c = card("Frecuencia y latencia")
         self.g_rate = InfoGrid()
@@ -603,7 +606,7 @@ class MainWindow(QMainWindow):
         self.g_rate.row("rates", "Admite")
         c.layout().addLayout(self.g_rate)
         c.layout().addStretch(1)
-        info.addWidget(c, 2)
+        freq_card = c
 
         c = card("Escucha de las entradas 1-2")
         grid = QGridLayout()
@@ -659,12 +662,14 @@ class MainWindow(QMainWindow):
         self.monitor_note.setObjectName("note")
         c.layout().addWidget(self.monitor_note)
         c.layout().addStretch(1)
-        info.addWidget(c, 1)
-        v.addLayout(info)
+        esc_card = c
+        self.info_grid = QGridLayout()
+        self.info_grid.setSpacing(18)
+        v.addLayout(self.info_grid)
 
         # medidores
-        meters = QHBoxLayout()
-        meters.setSpacing(18)
+        self.meter_grid = QGridLayout()
+        self.meter_grid.setSpacing(18)
         box_in, self.s_in, self.l_in = meter_group("Entradas", IN_NAMES)
         box_out, self.s_out, self.l_out = meter_group("Salidas", OUT_NAMES)
         self._linking = False
@@ -688,9 +693,14 @@ class MainWindow(QMainWindow):
         for side, links in (("in", self.l_in), ("out", self.l_out)):
             for k, b in enumerate(links):
                 b.toggled.connect(lambda on, sd=side, kk=k: self.on_link(sd, kk, on))
-        meters.addWidget(box_in, 1)
-        meters.addWidget(box_out, 1)
-        v.addLayout(meters, 1)
+        v.addLayout(self.meter_grid, 1)
+        self._flow = (leftw, freq_card, esc_card, box_in, box_out)
+        # «Frecuencia» puede partir sus textos, pero solo cuando ya está sola en su
+        # fila y aun así no cabe (ventana muy estrecha); ver freq_natural
+        for lab in self.g_rate._vals.values():
+            lab.setWordWrap(True)
+        self._flow_key: tuple[int, int] | None = None
+        self.reflow()
 
         self.readers: list[MeterReader] = []
         self.connected = False
@@ -1045,6 +1055,79 @@ class MainWindow(QMainWindow):
         if not self.level.isSliderDown():
             state.save(self.state)
 
+    def freq_natural(self) -> int:
+        """Ancho de «Frecuencia» con cada valor en una sola línea (según el texto
+        que tenga ahora: al abrir aún están vacíos)."""
+        g = self.g_rate
+        keys = max(k.sizeHint().width() for k in g._keys)
+        vals = max(lab.fontMetrics().horizontalAdvance(re.sub(r"<[^>]+>", "", lab.text()))
+                   for lab in g._vals.values())
+        return keys + g.horizontalSpacing() + vals + 32 + 4  # 32: márgenes del recuadro
+
+    def reflow(self) -> None:
+        """Coloca los recuadros según el ancho, como una web en el móvil: tres
+        arriba y dos mezcladores abajo si caben; si no, dos y luego uno por fila.
+        Así nunca se parte el texto: lo que no cabe al lado, baja."""
+        left, freq, esc, box_in, box_out = self._flow
+        w = self.centralWidget().viewport().width() - 48  # márgenes de la ventana
+        natural = self.freq_natural()
+        mw = lambda x: (natural if x is freq else x.minimumSizeHint().width())
+        if w >= mw(left) + mw(freq) + mw(esc) + 36:
+            info = 3
+        elif w >= mw(left) + mw(esc) + 18 and w >= mw(freq):
+            info = 2
+        else:
+            info = 1
+        meters = 2 if w >= mw(box_in) + mw(box_out) + 18 else 1
+        # junto a otros recuadros, «Frecuencia» no se estrecha; sola en su fila, sí
+        freq.setMinimumWidth(natural if info == 3 else 0)
+        if self._flow_key == (info, meters):
+            return
+        self._flow_key = (info, meters)
+        g, m = self.info_grid, self.meter_grid
+        for x in (left, freq, esc):
+            g.removeWidget(x)
+        for x in (box_in, box_out):
+            m.removeWidget(x)
+        for grid in (g, m):
+            for i in range(3):
+                grid.setColumnStretch(i, 0)
+                grid.setRowStretch(i, 0)
+        if info == 3:
+            g.addWidget(left, 0, 0)
+            g.addWidget(freq, 0, 1)
+            g.addWidget(esc, 0, 2)
+            for i, k in enumerate((1, 2, 1)):
+                g.setColumnStretch(i, k)
+        elif info == 2:
+            g.addWidget(left, 0, 0)
+            g.addWidget(esc, 0, 1)
+            g.addWidget(freq, 1, 0, 1, 2)
+            g.setColumnStretch(0, 1)
+            g.setColumnStretch(1, 1)
+        else:
+            g.addWidget(left, 0, 0)
+            g.addWidget(esc, 1, 0)
+            g.addWidget(freq, 2, 0)
+            g.setColumnStretch(0, 1)
+        if meters == 2:
+            m.addWidget(box_in, 0, 0)
+            m.addWidget(box_out, 0, 1)
+            m.setColumnStretch(0, 1)
+            m.setColumnStretch(1, 1)
+            m.setRowStretch(0, 1)
+        else:
+            m.addWidget(box_in, 0, 0)
+            m.addWidget(box_out, 1, 0)
+            m.setColumnStretch(0, 1)
+            m.setRowStretch(0, 1)
+            m.setRowStretch(1, 1)
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        if hasattr(self, "_flow"):
+            self.reflow()
+
     def zoom(self, step: int) -> None:
         """Ctrl+ / Ctrl- / Ctrl+0: cambia el tamaño de todo y reabre la ventana."""
         cur = self.state["zoom"]
@@ -1123,6 +1206,7 @@ class MainWindow(QMainWindow):
             self.g_rate.set("pw", "—")
         rates = s.playback.rates or s.capture.rates
         self.g_rate.set("rates", " · ".join(khz(r) for r in rates) or "—")
+        self.reflow()  # los textos de «Frecuencia» cambian su ancho natural
 
         self.read_volumes()
 

@@ -37,7 +37,10 @@ Empezado el 2026-12-09.
 Tamaño: **Ctrl − / Ctrl + / Ctrl 0** cambian el zoom (85 % de partida, del 60 al
 140 %). Es `QT_SCALE_FACTOR`, que solo se lee al arrancar: el panel guarda el zoom,
 se cierra limpio (para los medidores) y se vuelve a abrir solo. La ventana se puede
-hacer tan pequeña como se quiera (desplaza) y recuerda su tamaño.
+hacer tan pequeña como se quiera y recuerda su tamaño: `reflow()` recoloca los
+recuadros según el ancho (3 arriba, luego 2, luego 1 por fila; los mezcladores, 2 o 1)
+y desplaza en vertical. Los textos solo se parten cuando un recuadro ya está solo en
+su fila.
 
 Python 3 + PySide6 + numpy (ya instalados en el sistema). Necesita `amixer`,
 `pw-record`, `pw-metadata` y `pw-dump`.
