@@ -1,4 +1,4 @@
-"""Ventana principal del prototipo: solo lectura."""
+"""Ventana principal del panel, con el aspecto del tema Animatek de Bitwig."""
 
 from __future__ import annotations
 
@@ -6,26 +6,32 @@ import math
 import time
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QMainWindow, QPushButton, QSizePolicy, QSlider,
                                QVBoxLayout, QWidget)
 
-import time
-
 from . import device, softmon, state, subwoofer
 from .meters import CHANNELS, MeterReader
 
-# Paleta de Animatek (la del tema de WordPress)
+# Paleta del tema «Animatek» de Bitwig (Bitwig-Mods/themes/animatek/generar.py)
+G0, G1, G2, G3, G4, G5, G6 = "#0D0F13", "#14161C", "#1A1D25", "#1F232C", "#262B36", "#2E3340", "#33384A"
+G7, G8 = "#3D4357", "#4A5168"
+TXT, TXT_2, TXT_3, TXT_5 = "#E2E8F0", "#D0D6E0", "#9AA2B5", "#5A6375"
 AZUL = "#2C7FFF"
+AZUL_H = "#1C63D9"
+AZUL_C = "#5C9DFF"
 AMBAR = "#FD9A00"
-ROJO = "#FB2C36"
-VERDE = "#00C950"
-FONDO = "#0F172B"      # slate-900
-TARJETA = "#1D293D"    # slate-800
-BORDE = "#314158"      # slate-700
-TEXTO = "#F1F5F9"      # slate-100
-SUAVE = "#90A1B9"      # slate-400
+VERDE = "#24B979"
+ROJO = "#FF3B3B"
+TURQUESA = "#22B8CF"
+MORADO = "#8B6CFF"
+
+# nombres de antes, para el resto del archivo
+FONDO, TARJETA, BORDE, TEXTO, SUAVE = G0, G2, G5, TXT, TXT_3
+
+# color de cada pareja de canales (como el color de pista de Bitwig)
+PAIR_COLORS = (AMBAR, TURQUESA, MORADO)
 
 DB_MIN = -60.0
 
@@ -43,9 +49,20 @@ def khz(hz: float) -> str:
     return f"{es_num(v, 1) if v % 1 else es_num(v)} kHz"
 
 
-# --- Medidor ---------------------------------------------------------------
+def _small(w: QWidget, k: float) -> QFont:
+    f = QFont(w.font())
+    f.setPointSizeF(w.font().pointSizeF() * k)
+    return f
+
+
+# --- Medidor (como el de Bitwig) --------------------------------------------
+
+METER_TOP = 14  # alto del aviso de saturación + hueco; la escala se alinea con esto
+
 
 class Meter(QWidget):
+    """Barra en degradado verde-ámbar-rojo, pico en rojo y aviso de saturación."""
+
     HOLD_S = 1.5
     FALL_DB_PER_S = 30.0
 
@@ -56,8 +73,9 @@ class Meter(QWidget):
         self.peak_db = DB_MIN
         self.peak_t = 0.0
         self.clip = False
+        self.on_peak = None  # callback(peak_db) para la fila de valores
         self._last = time.monotonic()
-        self.setMinimumSize(44, 260)
+        self.setMinimumSize(30, 200)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def feed(self, linear: float) -> None:
@@ -67,92 +85,70 @@ class Meter(QWidget):
         new_db = 20 * math.log10(linear) if linear > 1e-6 else DB_MIN
         new_db = max(DB_MIN, min(0.0, new_db))
         self.db = max(new_db, self.db - self.FALL_DB_PER_S * dt)
+        old_peak = self.peak_db
         if new_db >= self.peak_db or now - self.peak_t > self.HOLD_S:
             self.peak_db, self.peak_t = new_db, now
         if linear >= 0.999:
             self.clip = True
+        if self.on_peak and round(old_peak, 1) != round(self.peak_db, 1):
+            self.on_peak(self.peak_db)
         self.update()
 
     def mousePressEvent(self, _ev) -> None:  # clic: borra el aviso de saturación
         self.clip = False
         self.update()
 
-    def _y(self, db: float, top: float, h: float) -> float:
-        return top + h * (db / DB_MIN)
+    def bar_rect(self) -> QRectF:
+        return QRectF(0, METER_TOP, self.width(), self.height() - METER_TOP)
 
     def paintEvent(self, _ev) -> None:
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        w, h = self.width(), self.height()
-        label_h, value_h, clip_h = 30, 26, 14
-        top = clip_h + 6
-        bar_h = h - top - label_h - value_h
-        bar = QRectF(w * 0.2, top, w * 0.6, bar_h)
-
-        # aviso de saturación
+        bar = self.bar_rect()
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(ROJO if self.clip else BORDE))
-        p.drawRoundedRect(QRectF(bar.x(), 0, bar.width(), clip_h), 3, 3)
-
-        p.setBrush(QColor(FONDO))
-        p.drawRoundedRect(bar, 4, 4)
-
-        # nivel, por tramos de color
-        segments = [(DB_MIN, -12.0, AZUL), (-12.0, -3.0, AMBAR), (-3.0, 0.0, ROJO)]
-        for lo, hi, col in segments:
-            if self.db <= lo:
-                continue
-            y1 = self._y(min(self.db, hi), bar.y(), bar_h)
-            y2 = self._y(lo, bar.y(), bar_h)
-            p.setBrush(QColor(col))
-            p.drawRect(QRectF(bar.x(), y1, bar.width(), y2 - y1))
-
-        # retención de pico
+        p.setBrush(QColor(ROJO if self.clip else G3))
+        p.drawRect(QRectF(0, 0, bar.width(), METER_TOP - 4))
+        p.setBrush(QColor(G1))
+        p.drawRect(bar)
+        if self.db > DB_MIN:
+            g = QLinearGradient(0, bar.bottom(), 0, bar.top())
+            g.setColorAt(0.0, QColor("#1E7F78"))   # verde azulado abajo, como Bitwig
+            g.setColorAt(0.45, QColor(VERDE))
+            g.setColorAt(0.80, QColor(VERDE))
+            g.setColorAt(0.88, QColor(AMBAR))
+            g.setColorAt(1.0, QColor(ROJO))
+            y = bar.top() + bar.height() * (self.db / DB_MIN)
+            p.setBrush(g)
+            p.drawRect(QRectF(bar.left() + 3, y, bar.width() - 6, bar.bottom() - y))
         if self.peak_db > DB_MIN:
-            y = self._y(self.peak_db, bar.y(), bar_h)
-            p.setBrush(QColor(TEXTO))
-            p.drawRect(QRectF(bar.x(), y - 1.5, bar.width(), 3))
-
-        # valor y etiqueta
-        f = QFont(self.font())
-        f.setPointSizeF(self.font().pointSizeF() * 0.8)
-        p.setFont(f)
-        p.setPen(QColor(SUAVE))
-        txt = "-∞" if self.peak_db <= DB_MIN else es_num(self.peak_db, 1)
-        p.drawText(QRectF(0, top + bar_h, w, value_h), Qt.AlignCenter, txt)
-        f.setPointSizeF(self.font().pointSizeF() * 1.1)
-        f.setBold(True)
-        p.setFont(f)
-        p.setPen(QColor(TEXTO))
-        p.drawText(QRectF(0, h - label_h, w, label_h), Qt.AlignCenter, self.label)
+            y = bar.top() + bar.height() * (self.peak_db / DB_MIN)
+            p.setBrush(QColor(ROJO))
+            p.drawRect(QRectF(bar.left() + 3, y - 1, bar.width() - 6, 2))
 
 
 class DbScale(QWidget):
-    """Escala de dB a la izquierda de cada grupo de medidores."""
+    """Escala de dB, en positivo como en Bitwig, alineada con la barra del medidor."""
 
     def __init__(self, meter: "Meter | None" = None, parent=None):
         super().__init__(parent)
-        self.meter = meter  # se alinea con la barra de este medidor
-        self.setFixedWidth(40)
-        self.setMinimumHeight(260)
+        self.meter = meter
+        self.setFixedWidth(34)
+        self.setMinimumHeight(200)
 
     def paintEvent(self, _ev) -> None:
         p = QPainter(self)
-        f = QFont(self.font())
-        f.setPointSizeF(self.font().pointSizeF() * 0.75)
-        p.setFont(f)
-        p.setPen(QColor(SUAVE))
+        p.setFont(_small(self, 0.72))
         if self.meter is not None:
             dy = self.meter.mapToGlobal(QPoint(0, 0)).y() - self.mapToGlobal(QPoint(0, 0)).y()
-            top = dy + 20
-            bar_h = self.meter.height() - 20 - 56
+            top, bar_h = dy + METER_TOP, self.meter.height() - METER_TOP
         else:
-            top = 20
-            bar_h = self.height() - top - 56
-        for db in (0, -6, -12, -24, -36, -48, -60):
+            top, bar_h = METER_TOP, self.height() - METER_TOP
+        for db in (0, -6, -12, -18, -24, -30, -36, -48, -60):
             y = top + bar_h * (db / DB_MIN)
-            p.drawText(QRectF(0, y - 10, self.width() - 4, 20),
-                       Qt.AlignRight | Qt.AlignVCenter, str(db))
+            p.setPen(QColor(TXT_3))
+            p.drawText(QRectF(0, y - 10, self.width() - 8, 20),
+                       Qt.AlignRight | Qt.AlignVCenter, str(-db))
+            p.setPen(QColor(G7))
+            p.drawLine(self.width() - 5, int(y), self.width() - 1, int(y))
 
 
 # --- Fader ------------------------------------------------------------------
@@ -175,7 +171,9 @@ def fader_text(v: int) -> str:
 
 
 class Fader(QSlider):
-    """Fader vertical en dB. Doble clic: vuelve a 0 dB."""
+    """Fader en dB. En vertical se dibuja como la caja de volumen de Bitwig y se
+    arrastra arriba y abajo (relativo, sin saltos; Mayús: fino). Doble clic: 0 dB.
+    En horizontal usa el estilo normal de la hoja de estilos."""
 
     def __init__(self, parent=None):
         super().__init__(Qt.Vertical, parent)
@@ -183,48 +181,135 @@ class Fader(QSlider):
         self.setSingleStep(5)
         self.setPageStep(30)
         self.setValue(0)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.SizeVerCursor)
+        self._drag_y: float | None = None
+        self._drag_v = 0
+
+    def _vertical(self) -> bool:
+        return self.orientation() == Qt.Vertical
 
     def mouseDoubleClickEvent(self, _ev) -> None:
         self.setValue(0)
 
+    def mousePressEvent(self, ev) -> None:
+        if not self._vertical():
+            return super().mousePressEvent(ev)
+        if ev.button() == Qt.LeftButton:
+            self._drag_y, self._drag_v = ev.position().y(), self.value()
+            self.setSliderDown(True)
 
-class Strip(QWidget):
-    """Medidor + fader de un canal, con el valor del fader debajo."""
+    def mouseMoveEvent(self, ev) -> None:
+        if not self._vertical():
+            return super().mouseMoveEvent(ev)
+        if self._drag_y is None:
+            return
+        span = max(60.0, self.height() - 8)
+        k = 0.25 if ev.modifiers() & Qt.ShiftModifier else 1.0
+        dv = (self._drag_y - ev.position().y()) / span * (-FADER_MIN) * k
+        self.setValue(int(round(self._drag_v + dv)))
+
+    def mouseReleaseEvent(self, ev) -> None:
+        if not self._vertical():
+            return super().mouseReleaseEvent(ev)
+        self._drag_y = None
+        self.setSliderDown(False)
+
+    def paintEvent(self, ev) -> None:
+        if not self._vertical():
+            return super().paintEvent(ev)
+        p = QPainter(self)
+        r = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
+        p.setPen(QColor(G5))
+        p.setBrush(QColor(G0))
+        p.drawRect(r)
+        frac = (self.value() - FADER_MIN) / -FADER_MIN
+        inner = r.adjusted(3, 3, -3, -3)
+        y = inner.bottom() - inner.height() * frac
+        on = self.isEnabled()
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#163563" if on else G3))
+        p.drawRect(QRectF(inner.left(), y, inner.width(), inner.bottom() - y))
+        p.setBrush(QColor(AZUL_C if on else G7))
+        p.drawRect(QRectF(inner.left(), y - 1, inner.width(), 2))
+
+
+class ValueRow(QWidget):
+    """Fila de valores de Bitwig: pico a la izquierda, fader en azul a la derecha."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.peak = "-∞"
+        self.fader = fader_text(0)
+        self.setFixedHeight(26)
+
+    def paintEvent(self, _ev) -> None:
+        p = QPainter(self)
+        p.setFont(_small(self, 0.72))
+        r = QRectF(4, 0, self.width() - 8, self.height())
+        p.setPen(QColor(TXT_3))
+        p.drawText(r, Qt.AlignLeft | Qt.AlignVCenter, self.peak)
+        p.setPen(QColor(AZUL_C))
+        p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, self.fader)
+        p.setPen(QColor(G5))
+        p.drawLine(0, self.height() - 1, self.width(), self.height() - 1)
+
+
+class Strip(QFrame):
+    """Un canal como en el mezclador de Bitwig: cabecera de color, medidor,
+    botón M, fila de valores, fader de caja y franja de color abajo."""
 
     def __init__(self, n: int, parent=None):
         super().__init__(parent)
+        self.setObjectName("strip")
+        color = PAIR_COLORS[(n - 1) // 2 % len(PAIR_COLORS)]
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(2)
-        row = QHBoxLayout()
-        row.setSpacing(2)
+        lay.setSpacing(4)
+        head = QLabel(str(n))
+        head.setObjectName("stripHead")
+        head.setAlignment(Qt.AlignCenter)
+        head.setStyleSheet(f"background: {color};")
+        lay.addWidget(head)
         self.meter = Meter(str(n))
-        self.fader = Fader()
-        col = QVBoxLayout()
-        col.setContentsMargins(0, 20, 0, 56)  # alineado con la barra del medidor
-        col.addWidget(self.fader)
-        row.addWidget(self.meter, 1)
-        row.addLayout(col)
-        lay.addLayout(row, 1)
-        self.value = QLabel(fader_text(0))
-        self.value.setObjectName("faderValue")
-        self.value.setAlignment(Qt.AlignCenter)
-        lay.addWidget(self.value)
+        lay.addWidget(self.meter, 1)
         self.mute = QPushButton("M")
         self.mute.setObjectName("mute")
         self.mute.setCheckable(True)
         self.mute.setCursor(Qt.PointingHandCursor)
         self.mute.setToolTip("Mute: silencia este canal y recuerda su nivel")
-        lay.addWidget(self.mute, 0, Qt.AlignHCenter)
-        self.fader.valueChanged.connect(lambda v: self.value.setText(fader_text(v)))
+        lay.addWidget(self.mute)
+        self.value = ValueRow()
+        lay.addWidget(self.value)
+        self.fader = Fader()
+        self.fader.setFixedHeight(96)
+        self.fader.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.fader.setToolTip("Arrastra arriba o abajo (Mayús: fino). Doble clic: 0 dB.")
+        fbox = QHBoxLayout()
+        fbox.setContentsMargins(6, 0, 6, 0)
+        fbox.addWidget(self.fader)
+        lay.addLayout(fbox)
+        foot = QFrame()
+        foot.setFixedHeight(4)
+        foot.setStyleSheet(f"background: {color}; border: none;")
+        lay.addWidget(foot)
+        self.meter.on_peak = self._peak
+        self.fader.valueChanged.connect(self._fader)
+
+    def _peak(self, db: float) -> None:
+        self.value.peak = "-∞" if db <= DB_MIN else es_num(db, 1)
+        self.value.update()
+
+    def _fader(self, v: int) -> None:
+        self.value.fader = fader_text(v)
+        self.value.update()
+        self.fader.update()
 
 
 def meter_group(title: str) -> tuple[QFrame, list[Strip], list[QPushButton]]:
-    """Medidores con fader y mute, y un botón «Estéreo» debajo de cada pareja."""
+    """Canales con medidor, mute y fader, y un botón «Estéreo» debajo de cada pareja."""
     box = card(title)
     grid = QGridLayout()
-    grid.setHorizontalSpacing(6)
+    grid.setHorizontalSpacing(4)
     grid.setVerticalSpacing(6)
     strips = [Strip(i + 1) for i in range(CHANNELS)]
     grid.addWidget(DbScale(strips[0].meter), 0, 0)
@@ -246,16 +331,31 @@ def meter_group(title: str) -> tuple[QFrame, list[Strip], list[QPushButton]]:
 
 # --- Tarjetas de información ----------------------------------------------
 
+class Card(QFrame):
+    """Panel plano de Bitwig: barra de título a todo el ancho y un cuerpo con
+    margen. `layout()` devuelve el del cuerpo, que es donde van los contenidos."""
+
+    def __init__(self, title: str):
+        super().__init__()
+        self.setObjectName("card")
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        t = QLabel(title)
+        t.setObjectName("cardTitle")
+        outer.addWidget(t)
+        body = QWidget()
+        self._body = QVBoxLayout(body)
+        self._body.setContentsMargins(16, 12, 16, 14)
+        self._body.setSpacing(10)
+        outer.addWidget(body, 1)
+
+    def layout(self):  # noqa: D401 - los contenidos van al cuerpo
+        return self._body
+
+
 def card(title: str) -> QFrame:
-    f = QFrame()
-    f.setObjectName("card")
-    lay = QVBoxLayout(f)
-    lay.setContentsMargins(20, 16, 20, 18)
-    lay.setSpacing(10)
-    t = QLabel(title)
-    t.setObjectName("cardTitle")
-    lay.addWidget(t)
-    return f
+    return Card(title)
 
 
 class InfoGrid(QGridLayout):
@@ -292,43 +392,37 @@ def dot(ok: bool | None, yes: str = "sí", no: str = "no",
 # --- Ventana ---------------------------------------------------------------
 
 STYLE = f"""
-QWidget {{ background: {FONDO}; color: {TEXTO}; font-family: Inter; font-size: 15pt; }}
-QFrame#card {{ background: {TARJETA}; border: 1px solid {BORDE}; border-radius: 12px; }}
+QWidget {{ background: {G0}; color: {TXT}; font-family: Inter; font-size: 15pt; }}
+QToolTip {{ background: {G3}; color: {TXT}; border: 1px solid {G5}; }}
+QFrame#card {{ background: {G2}; border: 1px solid {G0}; border-radius: 4px; }}
 QFrame#card QLabel, QFrame#card QWidget {{ background: transparent; }}
-QLabel#cardTitle {{ color: {AZUL}; font-weight: 700; font-size: 15pt;
-                    letter-spacing: 1px; text-transform: uppercase; }}
-QLabel#key {{ color: {SUAVE}; }}
+QLabel#cardTitle {{ background: {G4}; color: {TXT_2}; font-weight: 700; font-size: 13pt;
+                    padding: 6px 16px; border-bottom: 1px solid {G0};
+                    border-top-left-radius: 4px; border-top-right-radius: 4px; }}
+QFrame#strip {{ background: {G3}; border: 1px solid {G0}; }}
+QLabel#stripHead {{ color: {G0}; font-weight: 800; font-size: 14pt; padding: 4px 0; }}
+QLabel#key {{ color: {TXT_3}; }}
 QLabel#val {{ font-weight: 600; }}
-QLabel#title {{ font-size: 24pt; font-weight: 800; }}
-QLabel#status {{ color: {SUAVE}; }}
-QLabel#note {{ color: {SUAVE}; font-size: 13pt; }}
-QPushButton#toggle {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BORDE};
-                      border-radius: 8px; padding: 8px 18px; font-weight: 700;
-                      min-width: 130px; }}
-QPushButton#toggle:checked {{ background: {AZUL}; color: white; border-color: {AZUL}; }}
-QPushButton#toggle:disabled {{ color: {BORDE}; }}
-QPushButton#mode {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BORDE};
-                    border-radius: 8px; padding: 6px 12px; font-weight: 700; }}
-QPushButton#mode:checked {{ background: {AMBAR}; color: {FONDO}; border-color: {AMBAR}; }}
-QSlider::groove:horizontal {{ background: {SUAVE}; height: 6px; border-radius: 3px; }}
-QSlider::sub-page:horizontal {{ background: {AMBAR}; border-radius: 3px; }}
-QSlider::handle:horizontal {{ background: {TEXTO}; border: 2px solid {AMBAR};
-                              width: 14px; height: 22px; margin: -9px 0; border-radius: 4px; }}
-QSlider::groove:horizontal:disabled {{ background: {BORDE}; }}
-QSlider::sub-page:horizontal:disabled {{ background: {BORDE}; }}
-QPushButton#link {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BORDE};
-                    border-radius: 6px; padding: 3px 8px; font-weight: 700; font-size: 12pt; }}
-QPushButton#link:checked {{ background: {AZUL}; color: white; border-color: {AZUL}; }}
-QPushButton#mute {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BORDE};
-                    border-radius: 6px; padding: 2px 10px; font-weight: 800; }}
-QPushButton#mute:checked {{ background: {ROJO}; color: white; border-color: {ROJO}; }}
-QLabel#faderValue {{ color: {AMBAR}; font-size: 12pt; font-weight: 600; }}
-QSlider::groove:vertical {{ background: {FONDO}; width: 6px; border-radius: 3px; }}
-QSlider::sub-page:vertical {{ background: {FONDO}; border-radius: 3px; }}
-QSlider::add-page:vertical {{ background: {SUAVE}; border-radius: 3px; }}
-QSlider::handle:vertical {{ background: {TEXTO}; border: 2px solid {AMBAR};
-                            height: 14px; width: 22px; margin: 0 -9px; border-radius: 4px; }}
-QSlider:disabled {{ }}
+QLabel#title {{ font-size: 22pt; font-weight: 800; color: {TXT}; }}
+QLabel#status {{ color: {TXT_3}; }}
+QLabel#note {{ color: {TXT_3}; font-size: 13pt; }}
+QPushButton {{ background: {G4}; color: {TXT_2}; border: 1px solid {G0}; border-radius: 3px;
+               padding: 5px 12px; font-weight: 700; }}
+QPushButton:hover {{ background: {G5}; }}
+QPushButton:disabled {{ color: {TXT_5}; background: {G3}; }}
+QPushButton#toggle {{ min-width: 130px; padding: 7px 18px; }}
+QPushButton#toggle:checked, QPushButton#mode:checked, QPushButton#link:checked {{
+               background: {AZUL}; color: white; border-color: {AZUL_H}; }}
+QPushButton#link {{ font-size: 12pt; padding: 3px 8px; }}
+QPushButton#mute {{ margin: 0 6px; padding: 2px 0; font-weight: 800; }}
+QPushButton#mute:checked {{ background: {AMBAR}; color: {G0}; border-color: {AMBAR}; }}
+QLabel#faderValue {{ color: {AZUL_C}; font-size: 13pt; font-weight: 600; }}
+QSlider::groove:horizontal {{ background: {G0}; height: 6px; border: 1px solid {G5}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {AZUL}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ background: {G7}; border: 1px solid {TXT_3};
+                              width: 12px; height: 20px; margin: -8px 0; border-radius: 2px; }}
+QSlider::groove:horizontal:disabled {{ border-color: {G4}; }}
+QSlider::sub-page:horizontal:disabled {{ background: {G5}; }}
 """
 
 
