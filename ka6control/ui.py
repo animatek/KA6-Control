@@ -311,7 +311,8 @@ class Strip(QFrame):
 
 
 # nombre de cada pareja en la cabecera (None: solo el número)
-OUT_NAMES = ("Monitores", "Monitores", "Sub", "Sub", None, None)
+OUT_NAMES = ("Monitores", "Monitores", "Subwoofer", "Subwoofer", None, None)
+IN_NAMES = ("System", "System", None, None, None, None)
 
 
 def meter_group(title: str, names=(None,) * CHANNELS
@@ -613,7 +614,7 @@ class MainWindow(QMainWindow):
         # medidores
         meters = QHBoxLayout()
         meters.setSpacing(18)
-        box_in, self.s_in, self.l_in = meter_group("Entradas")
+        box_in, self.s_in, self.l_in = meter_group("Entradas", IN_NAMES)
         box_out, self.s_out, self.l_out = meter_group("Salidas", OUT_NAMES)
         self._linking = False
         self.m_in = [st.meter for st in self.s_in]

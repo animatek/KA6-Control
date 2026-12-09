@@ -218,3 +218,7 @@ de «Komplete + Sub» (AUX0-1 → Monitor L/R) y de los medidores siguen igual: 
 posición. «Pro» sale de `node.description` («Komplete Audio 6 Pro»); no se ha tocado.
 Pendiente: verlo en Bitwig (un proyecto guardado con los nombres viejos tendrá que
 volver a elegir entradas y salidas).
+
+Nombres cambiados el mismo día, a petición: entradas 1-2 «System L/R», salidas 1-2
+«Monitores L/R» y 3-4 «Subwoofer L/R» (en el panel, cabeceras «System», «Monitores»
+y «Subwoofer»).
