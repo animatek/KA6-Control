@@ -220,16 +220,28 @@ class Strip(QWidget):
         self.fader.valueChanged.connect(lambda v: self.value.setText(fader_text(v)))
 
 
-def meter_group(title: str) -> tuple[QFrame, list[Strip]]:
+def meter_group(title: str) -> tuple[QFrame, list[Strip], list[QPushButton]]:
+    """Medidores con fader y mute, y un botón «Estéreo» debajo de cada pareja."""
     box = card(title)
-    row = QHBoxLayout()
-    row.setSpacing(6)
+    grid = QGridLayout()
+    grid.setHorizontalSpacing(6)
+    grid.setVerticalSpacing(6)
     strips = [Strip(i + 1) for i in range(CHANNELS)]
-    row.addWidget(DbScale(strips[0].meter))
-    for st in strips:
-        row.addWidget(st)
-    box.layout().addLayout(row, 1)
-    return box, strips
+    grid.addWidget(DbScale(strips[0].meter), 0, 0)
+    for i, st in enumerate(strips):
+        grid.addWidget(st, 0, i + 1)
+    links = []
+    for k in range(CHANNELS // 2):
+        b = QPushButton("Estéreo")
+        b.setObjectName("link")
+        b.setCheckable(True)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setToolTip(f"Enlaza {2 * k + 1} y {2 * k + 2}: un fader y un mute para los dos")
+        grid.addWidget(b, 1, 2 * k + 1, 1, 2)
+        links.append(b)
+    grid.setRowStretch(0, 1)
+    box.layout().addLayout(grid, 1)
+    return box, strips, links
 
 
 # --- Tarjetas de información ----------------------------------------------
@@ -304,6 +316,9 @@ QSlider::handle:horizontal {{ background: {TEXTO}; border: 2px solid {AMBAR};
                               width: 14px; height: 22px; margin: -9px 0; border-radius: 4px; }}
 QSlider::groove:horizontal:disabled {{ background: {BORDE}; }}
 QSlider::sub-page:horizontal:disabled {{ background: {BORDE}; }}
+QPushButton#link {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BORDE};
+                    border-radius: 6px; padding: 3px 8px; font-weight: 700; font-size: 12pt; }}
+QPushButton#link:checked {{ background: {AZUL}; color: white; border-color: {AZUL}; }}
 QPushButton#mute {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BORDE};
                     border-radius: 6px; padding: 2px 10px; font-weight: 800; }}
 QPushButton#mute:checked {{ background: {ROJO}; color: white; border-color: {ROJO}; }}
@@ -428,8 +443,9 @@ class MainWindow(QMainWindow):
         # medidores
         meters = QHBoxLayout()
         meters.setSpacing(18)
-        box_in, self.s_in = meter_group("Entradas")
-        box_out, self.s_out = meter_group("Salidas")
+        box_in, self.s_in, self.l_in = meter_group("Entradas")
+        box_out, self.s_out, self.l_out = meter_group("Salidas")
+        self._linking = False
         self.m_in = [st.meter for st in self.s_in]
         self.m_out = [st.meter for st in self.s_out]
         # volumen: nodo de PipeWire de cada lado, y escritura agrupada cada 40 ms
@@ -445,8 +461,11 @@ class MainWindow(QMainWindow):
                                 "hardware: esa va por dentro de la tarjeta.")
         for side, strips in (("in", self.s_in), ("out", self.s_out)):
             for i, st in enumerate(strips):
-                st.fader.valueChanged.connect(lambda _v, sd=side: self.on_fader(sd))
+                st.fader.valueChanged.connect(lambda v, sd=side, ch=i: self.on_fader_moved(sd, ch, v))
                 st.mute.toggled.connect(lambda on, sd=side, ch=i: self.on_mute(sd, ch, on))
+        for side, links in (("in", self.l_in), ("out", self.l_out)):
+            for k, b in enumerate(links):
+                b.toggled.connect(lambda on, sd=side, kk=k: self.on_link(sd, kk, on))
         meters.addWidget(box_in, 1)
         meters.addWidget(box_out, 1)
         v.addLayout(meters, 1)
@@ -457,6 +476,7 @@ class MainWindow(QMainWindow):
         self.state = state.load()
         self._applying = False
         self._sync_mutes()
+        self._sync_links()
         self._seen_card = False  # la primera conexión no reinicia la escucha
         self.sw_nodes: dict[str, int] = {}  # pareja -> id del nodo del pw-loopback
         self._tick = 0
@@ -494,6 +514,40 @@ class MainWindow(QMainWindow):
             nid = device.node_id(name) if name else None
             return (nid, name) if nid is not None and name else None
         self.vol_nodes = {"in": pair(nodes.source), "out": pair(nodes.sink)}
+
+    # -- enlace estéreo --
+    def _strips(self, side: str) -> list[Strip]:
+        return self.s_in if side == "in" else self.s_out
+
+    def _linked(self, side: str, ch: int) -> bool:
+        return self.state["enlace"][side][ch // 2]
+
+    def _sync_links(self) -> None:
+        was = self._applying
+        self._applying = True
+        for side, links in (("in", self.l_in), ("out", self.l_out)):
+            for k, b in enumerate(links):
+                b.setChecked(self.state["enlace"][side][k])
+        self._applying = was
+
+    def on_link(self, side: str, k: int, on: bool) -> None:
+        if self._applying:
+            return
+        self.state["enlace"][side][k] = on
+        state.save(self.state)
+        if on:  # el derecho copia el nivel y el mute del izquierdo
+            left, right = 2 * k, 2 * k + 1
+            strips = self._strips(side)
+            if self.state["mute"][side][right] != self.state["mute"][side][left]:
+                self.set_mutes(side, [right], self.state["mute"][side][left])
+            strips[right].fader.setValue(strips[left].fader.value())
+
+    def on_fader_moved(self, side: str, ch: int, v: int) -> None:
+        if not self._applying and not self._linking and self._linked(side, ch):
+            self._linking = True
+            self._strips(side)[ch ^ 1].fader.setValue(v)
+            self._linking = False
+        self.on_fader(side)
 
     def on_fader(self, side: str) -> None:
         if self._applying:
@@ -555,20 +609,27 @@ class MainWindow(QMainWindow):
     def on_mute(self, side: str, ch: int, on: bool) -> None:
         if self._applying:
             return
+        chans = [ch, ch ^ 1] if self._linked(side, ch) else [ch]
+        self.set_mutes(side, chans, on)
+
+    def set_mutes(self, side: str, chans: list[int], on: bool) -> None:
         node = self.vol_nodes.get(side)
         cur = device.read_channel_volumes(*node) if node is not None else None
         if cur is None:
             self._sync_mutes()
             return
-        if on:
-            # guarda el nivel exacto; si ya estaba a cero, el del fader
-            strips = self.s_in if side == "in" else self.s_out
-            keep = cur[ch] if cur[ch] > 1e-6 else fader_to_linear(strips[ch].fader.value())
-            self.state["nivel_mute"][side][ch] = keep
-            cur[ch] = 0.0
-        else:
-            cur[ch] = self.state["nivel_mute"][side][ch]
-        self.state["mute"][side][ch] = on
+        strips = self._strips(side)
+        for ch in chans:
+            if self.state["mute"][side][ch] == on:
+                continue
+            if on:
+                # guarda el nivel exacto; si ya estaba a cero, el del fader
+                keep = cur[ch] if cur[ch] > 1e-6 else fader_to_linear(strips[ch].fader.value())
+                self.state["nivel_mute"][side][ch] = keep
+                cur[ch] = 0.0
+            else:
+                cur[ch] = self.state["nivel_mute"][side][ch]
+            self.state["mute"][side][ch] = on
         device.set_channel_volumes(node[0], cur)
         state.save(self.state)
         self._sync_mutes()

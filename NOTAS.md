@@ -149,3 +149,18 @@ Probado sin ventana en la entrada 6.
 
 No aparece en los controles USB y los medidores no se mueven al girarlo: se
 supone **analógico**, después del conversor. Sin confirmar con eventos de la tarjeta.
+
+## Enlace estéreo (2026-12-09)
+
+Botón «Estéreo» debajo de cada pareja (1-2, 3-4, 5-6), en entradas y salidas:
+con el enlace, cualquier fader mueve los dos y cualquier M silencia los dos. Al
+enlazar, el derecho copia el nivel y el mute del izquierdo. Por defecto van
+enlazadas la 1-2 y la 3-4; la 5-6 (S/PDIF) suelta. Se guarda en `estado.json`
+(`enlace`). Si PipeWire tiene niveles distintos en una pareja enlazada (por
+ejemplo, cambiados desde KDE), se ven tal cual hasta que se mueve un fader.
+Probado sin ventana en las entradas 5-6.
+
+## Subwoofer (fuera del repo)
+
+En `50-komplete-sub.conf`: estéreo por las salidas 3-4 y corte a **80 Hz**
+(a 120 Hz retumbaba). Medido: 60 Hz pasa a -2,4 dB y 160 Hz queda a -24 dB.

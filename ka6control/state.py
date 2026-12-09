@@ -8,6 +8,7 @@ panel recuerda lo que puso y lo vuelve a aplicar al abrirse y al reconectar.
     nivel_software:  nivel de la escucha por software, en décimas de dB
     mute:            canales en mute, por lado ("in"/"out"), 6 valores
     nivel_mute:      nivel lineal al que vuelve cada canal al quitar el mute
+    enlace:          parejas 1-2, 3-4 y 5-6 enlazadas en estéreo, por lado
 """
 
 from __future__ import annotations
@@ -23,7 +24,8 @@ def default() -> dict:
     return {"escucha_directa": {"1-2": False, "3-4": False},
             "modo": "hardware", "nivel_software": 0,
             "mute": {"in": [False] * 6, "out": [False] * 6},
-            "nivel_mute": {"in": [1.0] * 6, "out": [1.0] * 6}}
+            "nivel_mute": {"in": [1.0] * 6, "out": [1.0] * 6},
+            "enlace": {"in": [True, True, False], "out": [True, True, False]}}
 
 
 def load() -> dict:
@@ -42,6 +44,12 @@ def load() -> dict:
             lv = [max(0.0, min(1.0, float(x))) for x in data["nivel_mute"][side]][:6]
             if len(m) == 6 and len(lv) == 6:
                 st["mute"][side], st["nivel_mute"][side] = m, lv
+        except (KeyError, TypeError, ValueError):
+            pass
+        try:
+            e = [bool(x) for x in data["enlace"][side]][:3]
+            if len(e) == 3:
+                st["enlace"][side] = e
         except (KeyError, TypeError, ValueError):
             pass
     try:
