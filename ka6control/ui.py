@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
 
 import time
 
-from . import device, softmon, state
+from . import device, softmon, state, subwoofer
 from .meters import CHANNELS, MeterReader
 
 # Paleta de Animatek (la del tema de WordPress)
@@ -371,7 +371,34 @@ class MainWindow(QMainWindow):
         self.g_clock.row("spdif", "S/PDIF válido")
         c.layout().addLayout(self.g_clock)
         c.layout().addStretch(1)
-        info.addWidget(c, 1)
+        left = QVBoxLayout()
+        left.setSpacing(18)
+        left.addWidget(c, 1)
+
+        c = card("Subwoofer")
+        row = QHBoxLayout()
+        k = QLabel("Corte")
+        k.setObjectName("key")
+        self.sub_cut = QSlider(Qt.Horizontal)
+        self.sub_cut.setObjectName("level")
+        self.sub_cut.setRange(subwoofer.MIN_HZ // 5, subwoofer.MAX_HZ // 5)  # pasos de 5 Hz
+        self.sub_cut.setPageStep(2)
+        self.sub_cut.setMinimumWidth(160)
+        self.sub_cut.setCursor(Qt.PointingHandCursor)
+        self.sub_cut.setToolTip("Paso bajo del subwoofer. Cambia en caliente;\n"
+                                "al soltar se guarda en 50-komplete-sub.conf.")
+        self.sub_value = QLabel("—")
+        self.sub_value.setObjectName("faderValue")
+        self.sub_value.setMinimumWidth(64)
+        row.addWidget(k)
+        row.addWidget(self.sub_cut, 1)
+        row.addWidget(self.sub_value)
+        c.layout().addLayout(row)
+        self.sub_cut.valueChanged.connect(self.on_sub_cut)
+        self.sub_cut.sliderReleased.connect(self.save_sub_cut)
+        self.sub_node: int | None = None
+        left.addWidget(c)
+        info.addLayout(left, 1)
 
         c = card("Frecuencia y latencia")
         self.g_rate = InfoGrid()
@@ -514,6 +541,36 @@ class MainWindow(QMainWindow):
             nid = device.node_id(name) if name else None
             return (nid, name) if nid is not None and name else None
         self.vol_nodes = {"in": pair(nodes.source), "out": pair(nodes.sink)}
+
+    # -- subwoofer --
+    def read_sub_cut(self) -> None:
+        if self.sub_cut.isSliderDown():
+            return
+        found = subwoofer.read_cutoff()
+        was = self._applying
+        self._applying = True
+        if found is None:
+            self.sub_node = None
+            self.sub_cut.setEnabled(False)
+            self.sub_value.setText("—")
+        else:
+            self.sub_node, hz = found
+            self.sub_cut.setEnabled(True)
+            self.sub_cut.setValue(round(hz / 5))
+            self.sub_value.setText(f"{round(hz)} Hz")
+        self._applying = was
+
+    def on_sub_cut(self, v: int) -> None:
+        self.sub_value.setText(f"{v * 5} Hz")
+        if self._applying or self.sub_node is None:
+            return
+        subwoofer.set_live(self.sub_node, v * 5)
+        if not self.sub_cut.isSliderDown():  # teclado o clic en la barra
+            self.save_sub_cut()
+
+    def save_sub_cut(self) -> None:
+        if self.sub_node is not None:
+            subwoofer.save(self.sub_cut.value() * 5)
 
     # -- enlace estéreo --
     def _strips(self, side: str) -> list[Strip]:
@@ -824,6 +881,8 @@ class MainWindow(QMainWindow):
 
         # cada 5 s: si PipeWire se ha reiniciado, los medidores mueren con él
         self._tick += 1
+        if self._tick % 5 == 1:
+            self.read_sub_cut()
         if self._tick % 5 == 0 and (not self.readers
                                     or any(not r.isRunning() for r in self.readers)):
             self.start_meters()

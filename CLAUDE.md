@@ -44,6 +44,7 @@ Python 3 + PySide6 + numpy (ya instalados en el sistema). Necesita `amixer`,
 - `ka6control/ui.py`: la ventana (Qt). Letra grande y la paleta de Animatek.
 - `ka6control/state.py`: el estado que el panel recuerda (escucha, modo y nivel).
 - `ka6control/softmon.py`: la escucha por software (`pw-loopback` por pareja).
+- `ka6control/subwoofer.py`: el corte del sub (en caliente y en `50-komplete-sub.conf`).
 - `NOTAS.md`: lo que se sabe de la tarjeta: hallazgos, preguntas abiertas.
 - `terceros/ni-instaladores/`: drivers, actualizadores y paneles de NI (Mac y PC).
 
@@ -51,8 +52,10 @@ Python 3 + PySide6 + numpy (ya instalados en el sistema). Necesita `amixer`,
 
 `~/.config/pipewire/pipewire.conf.d/50-komplete-sub.conf`: la salida
 "Komplete + Sub" y la salida "Subwoofer" del JBL SUB200/230, en estéreo por las
-salidas 3-4 con paso bajo a **80 Hz** (además del filtro interno del sub). Cuando el panel
-gestione el enrutado, ese archivo pasará a generarlo él.
+salidas 3-4 con paso bajo (80 Hz de partida, además del filtro interno del sub).
+El panel cambia ese corte en caliente y lo reescribe en el archivo: solo los cuatro
+`"Freq" = N`, y nada si el archivo no tiene exactamente cuatro. Si se cambia la
+forma del filtro a mano, mantener los nombres `lpL1`, `lpL2`, `lpR1` y `lpR2`. 
 
 ## Changelog
 

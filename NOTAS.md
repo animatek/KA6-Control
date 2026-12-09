@@ -172,3 +172,15 @@ corte a 120 Hz, luego a 80 Hz (retumbaba), después sin filtro (el sub ya filtra
 en sus entradas L/R) y **de vuelta a 80 Hz**, que es como queda: sonaba mejor.
 Medido con 80 Hz: 60 Hz llega al sub a -2,4 dB y 160 Hz a -24 dB respecto a 1-2. Si vuelve a retumbar, la otra opción es la entrada LFE
 del sub con el filtro de PipeWire (ajustable) en mono por una salida.
+
+## Corte del sub desde el panel (2026-12-09)
+
+El filter-chain expone sus parámetros en caliente en el nodo `subwoofer`
+(`Props` -> `params`: `lpL1:Freq`, `lpL2:Freq`, `lpR1:Freq`, `lpR2:Freq`), así que
+el corte se cambia con `pw-cli set-param <id> Props '{ params = [ "lpL1:Freq" 70.0 ... ] }'`
+sin reiniciar PipeWire. Medido con un tono de 160 Hz (componente de 160 Hz, no el
+pico, porque sonaba música a la vez): 70 Hz -29,4 dB · 80 Hz -24,8 · 90 Hz -20,6 ·
+120 Hz -12,4 · 160 Hz -6,0, que es lo esperado para un LR4.
+
+El panel tiene un deslizador de 40 a 160 Hz en pasos de 5: cambia en caliente
+mientras se mueve y, al soltar, guarda el valor en `50-komplete-sub.conf`.
