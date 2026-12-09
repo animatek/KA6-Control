@@ -273,7 +273,7 @@ class MainWindow(QMainWindow):
         c = card("Monitor")
         self.g_mon = InfoGrid()
         c.layout().addLayout(self.g_mon)
-        note = QLabel("Controles «Monitor Control» del USB.\nQué hace cada uno: por confirmar.")
+        note = QLabel("Escucha directa: 1.1-1.2 = salidas 1-2,\n1.3-1.4 = salidas 3-4. Lo que muestra ALSA\npuede no ser el estado real (ver NOTAS.md).")
         note.setObjectName("note")
         c.layout().addWidget(note)
         c.layout().addStretch(1)

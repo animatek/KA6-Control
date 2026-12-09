@@ -16,15 +16,70 @@
 | --- | --- | --- |
 | `Audio Output Terminal Clock Source` | enum | Interno / S/PDIF |
 | `Internal Clock Validity` | bool, solo lectura | |
-| `External Clock (S/PDIF) Validity` | bool, solo lectura | Marca `on` **sin nada conectado al S/PDIF**: comprobar si es fiable |
-| `Monitor Control Playback Switch` | 4 bool | **Por confirmar** |
-| `Monitor Control Playback Switch`, índice 1 | 1 bool | **Por confirmar** |
+| `External Clock (S/PDIF) Validity` | bool, solo lectura | Marca `on` **sin nada conectado al S/PDIF**: no parece fiable (ver abajo) |
+| `Monitor Control Playback Switch` (numid=3) | 4 bool | Escucha directa, canales 1-4: **funciona por parejas** (ver abajo) |
+| `Monitor Control Playback Switch`, índice 1 (numid=4) | 1 bool | Escucha directa, el «general»: actúa sobre **la última pareja tocada** |
+
+## Escucha directa (probado de oído el 2026-12-09)
+
+Topología USB: la Feature Unit 12 cuelga de las entradas físicas (terminal 1) y
+entra, junto con lo que llega por USB (FU 10), en la Mixer Unit 13, que va a las
+salidas. FU 12 solo tiene **Mute** en el canal 0 (master) y en los canales 1-4. Es
+la escucha directa por hardware: entrada a salida sin pasar por el ordenador. En
+ALSA el Mute sale invertido: `on` = suena, `off` = silenciado.
+
+Prueba: sinte en las entradas 1-2 (-3 dB), monitores en las salidas 1-2, el
+subwoofer en la 4 y nada en la 3. El ordenador no mandaba nada a ninguna salida
+(medido), así que todo lo oído venía de la escucha directa.
+
+| Paso | Qué se mandó (en orden) | Qué se oyó |
+| --- | --- | --- |
+| 1 | general `on` (todo lo demás `off`) | suena (no se precisó dónde) |
+| 2 | general `off`; canales `on,on,on,on` | todo: monitores y sub |
+| 3 | canales de `on,on,on,on` a `on,off,off,off` | **nada**, aunque el canal 1 sigue `on` |
+| 4 | canales de `on,off,off,off` a `off,off,off,on` | solo el sub |
+| 5 | canales `off` y luego solo `1.1 on` | monitores 1 y 2 (los dos) |
+| 6 | de `1.1` a solo `1.2` (se manda 1 `off`, luego 2 `on`) | monitores 1 y 2 (los dos) |
+| 7 | de `1.2` a solo `1.3` | solo el sub |
+| 8 | canales `off` (lo último tocado: canal 3); general `on` | solo el sub |
+| 9 | general `off`; canal 1 `on` y `off` (lo último tocado: pareja 1-2); general `on` | monitores, no el sub |
+
+**Conclusión:**
+
+- La tarjeta tiene **dos interruptores reales**: escucha directa en las salidas
+  **1-2** y en las salidas **3-4**. Los canales 1 y 2 controlan la pareja 1-2, y
+  los 3 y 4 la pareja 3-4.
+- Dentro de una pareja **manda la última orden**: apagar el canal 2 apaga la
+  pareja aunque el canal 1 siga marcado `on`. Eso explica el paso 3.
+- El **general** (canal 0) no es un general: actúa sobre **la última pareja que
+  se tocó**. El firmware parece guardar «pareja en curso» y aplicarle el master.
+- **Lo que enseña ALSA no es el estado real.** snd-usb-audio solo manda al aparato
+  los canales que cambian y guarda en caché lo último escrito, así que `amixer`
+  puede decir `on` en una pareja que la tarjeta tiene apagada (paso 3).
+- Las entradas 1-2 se oyeron en las dos parejas de salida. **Sin probar:** qué
+  pasa con las entradas 3-4 (no había nada conectado).
+
+**Para el panel:** dos interruptores, «Escucha directa en 1-2» y «en 3-4». Para
+cambiar una pareja hay que escribir **los dos canales de esa pareja** con el mismo
+valor (y el segundo debe llegar de verdad, aunque ALSA crea que no ha cambiado:
+forzarlo escribiendo antes el contrario). No usar el general. El panel debe
+recordar el estado que puso él, porque leer ALSA no es fiable.
+
+Al acabar la prueba se dejó todo `off` (escucha directa apagada en las dos parejas).
+
+## S/PDIF (2026-12-09)
+
+Sin nada conectado a la entrada S/PDIF, `External Clock (S/PDIF) Validity` dice
+`on`. O no es fiable, o mide otra cosa. **Pendiente** de probar con un aparato con
+salida S/PDIF coaxial (no hay ninguno a mano). No poner el reloj en S/PDIF sin
+señal: se puede quedar sin audio.
 
 ## Preguntas abiertas
 
-1. ¿Qué hacen los 5 interruptores «Monitor Control»? Probar uno a uno con
-   `amixer -c K6 cset numid=3 on,off,off,off` escuchando con la escucha directa.
-2. ¿La validez del S/PDIF es real? Probar con y sin cable.
+1. ~~¿Qué hacen los 5 interruptores «Monitor Control»?~~ Resuelto: escucha
+   directa por parejas (arriba). Queda: ¿qué entradas llegan a cada pareja? Probar
+   con algo en las entradas 3-4.
+2. ¿La validez del S/PDIF es real? Probar con y sin cable (falta un aparato).
 3. ¿Qué más ajusta el panel de NI? Plan: VM de Windows (`windows-nvme`) con el
    driver 5.22, la tarjeta pasada a la VM y Wireshark/usbmon grabando lo que
    manda al cambiar cada opción. Las capturas se guardan fuera de Git.
