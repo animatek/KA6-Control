@@ -9,7 +9,6 @@ panel recuerda lo que puso y lo vuelve a aplicar al abrirse y al reconectar.
     mute:            canales en mute, por lado ("in"/"out"), 6 valores
     nivel_mute:      nivel lineal al que vuelve cada canal al quitar el mute
     enlace:          parejas 1-2, 3-4 y 5-6 enlazadas en estéreo, por lado
-    zoom:            tamaño de todo el panel (QT_SCALE_FACTOR), de ZOOM_MIN a ZOOM_MAX
     ventana:         tamaño de la ventana al cerrarla [ancho, alto], o None
 """
 
@@ -18,8 +17,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-
-ZOOM_MIN, ZOOM_MAX, ZOOM_DEFAULT = 0.6, 1.4, 0.85
 
 PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "ka6-control" / "estado.json"
 
@@ -30,7 +27,7 @@ def default() -> dict:
             "mute": {"in": [False] * 6, "out": [False] * 6},
             "nivel_mute": {"in": [1.0] * 6, "out": [1.0] * 6},
             "enlace": {"in": [True, True, False], "out": [True, True, False]},
-            "zoom": ZOOM_DEFAULT, "ventana": None}
+            "ventana": None}
 
 
 def load() -> dict:
@@ -59,10 +56,6 @@ def load() -> dict:
             pass
     try:
         st["nivel_software"] = max(-600, min(0, int(data.get("nivel_software", 0))))
-    except (TypeError, ValueError):
-        pass
-    try:
-        st["zoom"] = round(max(ZOOM_MIN, min(ZOOM_MAX, float(data.get("zoom", ZOOM_DEFAULT)))), 2)
     except (TypeError, ValueError):
         pass
     try:

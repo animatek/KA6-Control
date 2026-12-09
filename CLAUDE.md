@@ -34,13 +34,12 @@ Empezado el 2026-12-09.
 ./ka6-control          # o: python3 -m ka6control
 ```
 
-Tamaño: **Ctrl − / Ctrl + / Ctrl 0** cambian el zoom (85 % de partida, del 60 al
-140 %). Es `QT_SCALE_FACTOR`, que solo se lee al arrancar: el panel guarda el zoom,
-se cierra limpio (para los medidores) y se vuelve a abrir solo. La ventana se puede
-hacer tan pequeña como se quiera y recuerda su tamaño: `reflow()` recoloca los
-recuadros según el ancho (3 arriba, luego 2, luego 1 por fila; los mezcladores, 2 o 1)
-y desplaza en vertical. Los textos solo se parten cuando un recuadro ya está solo en
-su fila.
+Tamaño: el panel es **un bloque de 1510 × 920 que se escala entero con la ventana**
+(`ScaledView`, un `QGraphicsView` con el panel dentro), como el de un plugin: sin
+barras y sin recolocar nada; si la proporción no coincide, sobra fondo a los lados.
+Abre al 85 % y recuerda el tamaño de la ventana. Como va dentro de una escena, la
+hoja de estilos y la letra se ponen al bloque (`root`), no a la ventana. (Hubo antes
+un zoom con Ctrl y una versión que recolocaba los recuadros: se quitaron por esto.)
 
 Python 3 + PySide6 + numpy (ya instalados en el sistema). Necesita `amixer`,
 `pw-record`, `pw-metadata` y `pw-dump`.

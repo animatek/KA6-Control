@@ -7,12 +7,12 @@ import re
 from pathlib import Path
 import time
 
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
-from PySide6.QtGui import (QColor, QFont, QKeySequence, QLinearGradient, QPainter,
-                           QPixmap, QShortcut)
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QMainWindow, QPushButton, QScrollArea, QSizePolicy,
+                               QGraphicsScene, QGraphicsView, QMainWindow,
+                               QPushButton, QSizePolicy,
                                QSlider,
                                QVBoxLayout, QWidget)
 
@@ -446,10 +446,6 @@ def dot(ok: bool | None, yes: str = "sí", no: str = "no",
 
 STYLE = f"""
 QWidget {{ background: {G0}; color: {TXT}; font-family: Inter; font-size: 15pt; }}
-QScrollBar {{ background: {G0}; width: 10px; height: 10px; }}
-QScrollBar::handle {{ background: {G6}; border-radius: 4px; min-height: 30px; min-width: 30px; }}
-QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
-QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 QToolTip {{ background: {G3}; color: {TXT}; border: 1px solid {G5}; }}
 QFrame#card {{ background: {G2}; border: 1px solid {G0}; border-radius: 4px; }}
 QFrame#card QLabel, QFrame#card QWidget {{ background: transparent; }}
@@ -501,31 +497,61 @@ def logo_label(size: int) -> QLabel:
     return lab
 
 
+DESIGN_W, DESIGN_H = 1510, 920  # tamaño del bloque sin escalar
+
+
+class ScaledView(QGraphicsView):
+    """Enseña el panel entero escalado a la ventana, manteniendo la proporción
+    (lo que sobra por un lado queda en el color de fondo). Los widgets siguen
+    siendo widgets normales: el ratón y el teclado llegan igual."""
+
+    def __init__(self, block: QWidget, parent=None):
+        super().__init__(parent)
+        self.block = block
+        self.setScene(QGraphicsScene(self))
+        self.proxy = self.scene().addWidget(block)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setBackgroundBrush(QColor(G0))
+        self.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing
+                            | QPainter.SmoothPixmapTransform)
+        self.setAlignment(Qt.AlignCenter)
+
+    def set_block_size(self) -> None:
+        want = QSize(DESIGN_W, DESIGN_H).expandedTo(self.block.minimumSizeHint())
+        if self.block.size() != want:
+            self.block.resize(want)
+            self.scene().setSceneRect(QRectF(0, 0, want.width(), want.height()))
+        self.fit()
+
+    def fit(self) -> None:
+        self.fitInView(self.scene().sceneRect(), Qt.KeepAspectRatio)
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        self.fit()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("KA6 Control")
-        self.setStyleSheet(STYLE)
-        f = self.font()
-        f.setPointSize(15)
-        self.setFont(f)
-
-        self.restart_requested = False
+        # el panel es un bloque de tamaño fijo (DESIGN) que se escala entero con la
+        # ventana, como el de un plugin: ni barras ni recuadros que se recolocan
         root = QWidget()
+        root.setObjectName("root")
+        root.setStyleSheet(STYLE)  # va dentro de una escena: no hereda de la ventana
+        f = QFont(root.font())
+        f.setPointSize(15)
+        root.setFont(f)
+        self.root = root
         v = QVBoxLayout(root)
         v.setContentsMargins(24, 20, 24, 24)
         v.setSpacing(18)
-        # la ventana se puede hacer tan pequeña como se quiera: si no cabe, desplaza
-        scroll = QScrollArea()
-        scroll.setWidget(root)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        self.setCentralWidget(scroll)
-        self.setMinimumSize(400, 300)
-        for keys, step in ((("Ctrl++", "Ctrl+=", QKeySequence.ZoomIn), 1),
-                           (("Ctrl+-", QKeySequence.ZoomOut), -1), (("Ctrl+0",), 0)):
-            for k in keys:
-                QShortcut(QKeySequence(k), self, activated=lambda st=step: self.zoom(st))
+        self.view = ScaledView(root)
+        self.setCentralWidget(self.view)
+        self.setMinimumSize(320, 200)
 
         # cabecera (arriba, siempre visible)
         head = QHBoxLayout()
@@ -542,7 +568,7 @@ class MainWindow(QMainWindow):
         head.addWidget(self.status, 1)  # con todo el hueco: solo baja de línea si no cabe
         v.addLayout(head)
 
-        # fila de información (se recoloca según el ancho: ver reflow)
+        # fila de información
 
         c = card("Reloj")
         self.g_clock = InfoGrid()
@@ -699,8 +725,8 @@ class MainWindow(QMainWindow):
         # fila y aun así no cabe (ventana muy estrecha); ver freq_natural
         for lab in self.g_rate._vals.values():
             lab.setWordWrap(True)
-        self._flow_key: tuple[int, int] | None = None
-        self.reflow()
+        self._placed = False
+        self.place()
 
         self.readers: list[MeterReader] = []
         self.connected = False
@@ -708,9 +734,10 @@ class MainWindow(QMainWindow):
         self.state = state.load()
         if self.state["ventana"]:
             self.resize(*self.state["ventana"])
-        else:  # la primera vez, el tamaño en que todo cabe sin partir textos (sin pasarse de la pantalla)
+        else:  # la primera vez, el 85 % del tamaño de diseño (sin pasarse de la pantalla)
             avail = self.screen().availableGeometry().size()
-            self.resize(min(1510, avail.width()), min(920, avail.height()))
+            k = min(0.85, avail.width() / DESIGN_W, avail.height() / DESIGN_H)
+            self.resize(int(DESIGN_W * k), int(DESIGN_H * k))
         self._applying = False
         self._sync_mutes()
         self._sync_links()
@@ -1064,80 +1091,25 @@ class MainWindow(QMainWindow):
                    for lab in g._vals.values())
         return keys + g.horizontalSpacing() + vals + 32 + 4  # 32: márgenes del recuadro
 
-    def reflow(self) -> None:
-        """Coloca los recuadros según el ancho, como una web en el móvil: tres
-        arriba y dos mezcladores abajo si caben; si no, dos y luego uno por fila.
-        Así nunca se parte el texto: lo que no cabe al lado, baja."""
+    def place(self) -> None:
+        """Coloca los recuadros (una vez) y ajusta el bloque: tres arriba y los dos
+        mezcladores abajo. «Frecuencia» no se estrecha por debajo de su texto en una
+        línea; si su texto crece, el bloque crece y se escala un poco más."""
         left, freq, esc, box_in, box_out = self._flow
-        w = self.centralWidget().viewport().width() - 48  # márgenes de la ventana
-        natural = self.freq_natural()
-        mw = lambda x: (natural if x is freq else x.minimumSizeHint().width())
-        if w >= mw(left) + mw(freq) + mw(esc) + 36:
-            info = 3
-        elif w >= mw(left) + mw(esc) + 18 and w >= mw(freq):
-            info = 2
-        else:
-            info = 1
-        meters = 2 if w >= mw(box_in) + mw(box_out) + 18 else 1
-        # junto a otros recuadros, «Frecuencia» no se estrecha; sola en su fila, sí
-        freq.setMinimumWidth(natural if info == 3 else 0)
-        if self._flow_key == (info, meters):
-            return
-        self._flow_key = (info, meters)
-        g, m = self.info_grid, self.meter_grid
-        for x in (left, freq, esc):
-            g.removeWidget(x)
-        for x in (box_in, box_out):
-            m.removeWidget(x)
-        for grid in (g, m):
-            for i in range(3):
-                grid.setColumnStretch(i, 0)
-                grid.setRowStretch(i, 0)
-        if info == 3:
+        freq.setMinimumWidth(self.freq_natural())
+        if not self._placed:
+            self._placed = True
+            g, m = self.info_grid, self.meter_grid
             g.addWidget(left, 0, 0)
             g.addWidget(freq, 0, 1)
             g.addWidget(esc, 0, 2)
             for i, k in enumerate((1, 2, 1)):
                 g.setColumnStretch(i, k)
-        elif info == 2:
-            g.addWidget(left, 0, 0)
-            g.addWidget(esc, 0, 1)
-            g.addWidget(freq, 1, 0, 1, 2)
-            g.setColumnStretch(0, 1)
-            g.setColumnStretch(1, 1)
-        else:
-            g.addWidget(left, 0, 0)
-            g.addWidget(esc, 1, 0)
-            g.addWidget(freq, 2, 0)
-            g.setColumnStretch(0, 1)
-        if meters == 2:
             m.addWidget(box_in, 0, 0)
             m.addWidget(box_out, 0, 1)
             m.setColumnStretch(0, 1)
             m.setColumnStretch(1, 1)
-            m.setRowStretch(0, 1)
-        else:
-            m.addWidget(box_in, 0, 0)
-            m.addWidget(box_out, 1, 0)
-            m.setColumnStretch(0, 1)
-            m.setRowStretch(0, 1)
-            m.setRowStretch(1, 1)
-
-    def resizeEvent(self, ev) -> None:
-        super().resizeEvent(ev)
-        if hasattr(self, "_flow"):
-            self.reflow()
-
-    def zoom(self, step: int) -> None:
-        """Ctrl+ / Ctrl- / Ctrl+0: cambia el tamaño de todo y reabre la ventana."""
-        cur = self.state["zoom"]
-        new = state.ZOOM_DEFAULT if step == 0 else round(cur + 0.05 * step, 2)
-        new = max(state.ZOOM_MIN, min(state.ZOOM_MAX, new))
-        if abs(new - cur) < 1e-6:
-            return
-        self.state["zoom"] = new
-        self.restart_requested = True
-        self.close()
+        self.view.set_block_size()
 
     def closeEvent(self, ev) -> None:
         self.state["ventana"] = [self.width(), self.height()]
@@ -1206,7 +1178,7 @@ class MainWindow(QMainWindow):
             self.g_rate.set("pw", "—")
         rates = s.playback.rates or s.capture.rates
         self.g_rate.set("rates", " · ".join(khz(r) for r in rates) or "—")
-        self.reflow()  # los textos de «Frecuencia» cambian su ancho natural
+        self.place()  # los textos de «Frecuencia» cambian su ancho natural
 
         self.read_volumes()
 
