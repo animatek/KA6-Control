@@ -67,6 +67,10 @@ recordar el estado que puso él, porque leer ALSA no es fiable.
 
 Al acabar la prueba se dejó todo `off` (escucha directa apagada en las dos parejas).
 
+**Hecho en el panel (2026-12-09):** dos botones, «Salidas 1-2» y «Salidas 3-4»,
+que escriben así y recuerdan el estado. Probado de oído: cada pareja por separado,
+las dos a la vez, y el estado recordado al cerrar y volver a abrir.
+
 ## S/PDIF (2026-12-09)
 
 Sin nada conectado a la entrada S/PDIF, `External Clock (S/PDIF) Validity` dice

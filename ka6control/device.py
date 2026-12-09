@@ -232,3 +232,45 @@ def snapshot() -> Snapshot:
     snap.playback, snap.capture = read_stream(card)
     snap.hw = read_hw_params(card, "p")
     return snap
+
+
+# --- Escucha directa (escritura) --------------------------------------------
+#
+# Ver NOTAS.md, «Escucha directa». La tarjeta tiene dos interruptores reales,
+# uno por pareja de salidas (1-2 y 3-4), y dentro de cada pareja manda la
+# última orden. snd-usb-audio solo manda los canales que cambian frente a su
+# caché, que puede no coincidir con el aparato. Por eso cada cambio se hace en
+# dos pasos: los dos canales de la pareja al valor contrario y después los dos
+# al deseado. El segundo paso siempre llega entero y en orden (canal 1, canal 2),
+# así que la última orden es la buena. El «general» no se usa nunca.
+
+MONITOR_CONTROL = "Monitor Control Playback Switch"
+PAIRS = {"1-2": (0, 1), "3-4": (2, 3)}  # posiciones en el control de 4 canales
+
+
+def _monitor_numid(card_id: str) -> tuple[int, list[bool]] | None:
+    c = read_controls(card_id).get((MONITOR_CONTROL, 0))
+    if not c or len(c.values) != 4:
+        return None
+    return c.numid, [v == "on" for v in c.values]
+
+
+def _cset(card_id: str, numid: int, values: list[bool]) -> bool:
+    arg = ",".join("on" if v else "off" for v in values)
+    r = subprocess.run(["amixer", "-q", "-c", card_id, "cset", f"numid={numid}", arg],
+                       capture_output=True, timeout=2)
+    return r.returncode == 0
+
+
+def set_direct_monitor(card_id: str, pair: str, on: bool) -> bool:
+    """Activa o apaga la escucha directa de una pareja de salidas ('1-2' o '3-4')."""
+    found = _monitor_numid(card_id)
+    if not found:
+        return False
+    numid, vals = found
+    a, b = PAIRS[pair]
+    vals[a] = vals[b] = not on
+    if not _cset(card_id, numid, vals):
+        return False
+    vals[a] = vals[b] = on
+    return _cset(card_id, numid, vals)

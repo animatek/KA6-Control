@@ -8,9 +8,10 @@ import time
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QMainWindow, QSizePolicy, QVBoxLayout, QWidget)
+                               QMainWindow, QPushButton, QSizePolicy,
+                               QVBoxLayout, QWidget)
 
-from . import device
+from . import device, state
 from .meters import CHANNELS, MeterReader
 
 # Paleta de Animatek (la del tema de WordPress)
@@ -216,6 +217,11 @@ QLabel#val {{ font-weight: 600; }}
 QLabel#title {{ font-size: 24pt; font-weight: 800; }}
 QLabel#status {{ color: {SUAVE}; }}
 QLabel#note {{ color: {SUAVE}; font-size: 13pt; }}
+QPushButton#toggle {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BORDE};
+                      border-radius: 8px; padding: 8px 18px; font-weight: 700;
+                      min-width: 130px; }}
+QPushButton#toggle:checked {{ background: {AZUL}; color: white; border-color: {AZUL}; }}
+QPushButton#toggle:disabled {{ color: {BORDE}; }}
 """
 
 
@@ -270,10 +276,24 @@ class MainWindow(QMainWindow):
         c.layout().addStretch(1)
         info.addWidget(c, 2)
 
-        c = card("Monitor")
-        self.g_mon = InfoGrid()
-        c.layout().addLayout(self.g_mon)
-        note = QLabel("Escucha directa: 1.1-1.2 = salidas 1-2,\n1.3-1.4 = salidas 3-4. Lo que muestra ALSA\npuede no ser el estado real (ver NOTAS.md).")
+        c = card("Escucha directa")
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(10)
+        self.monitor_btns: dict[str, QPushButton] = {}
+        for r, pair in enumerate(device.PAIRS):
+            k = QLabel(f"Salidas {pair}")
+            k.setObjectName("key")
+            b = QPushButton()
+            b.setObjectName("toggle")
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.toggled.connect(lambda on, pr=pair: self.on_monitor_toggled(pr, on))
+            grid.addWidget(k, r, 0)
+            grid.addWidget(b, r, 1)
+            self.monitor_btns[pair] = b
+        c.layout().addLayout(grid)
+        note = QLabel("La entrada suena directa en esas salidas,\nsin pasar por el ordenador.")
         note.setObjectName("note")
         c.layout().addWidget(note)
         c.layout().addStretch(1)
@@ -291,7 +311,10 @@ class MainWindow(QMainWindow):
 
         self.readers: list[MeterReader] = []
         self.connected = False
-        self._mon_rows: list[str] = []
+        self.card_id: str | None = None
+        self.state = state.load()
+        self._applying = False
+        self._sync_monitor_buttons()
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
@@ -318,6 +341,31 @@ class MainWindow(QMainWindow):
             r.stop()
         self.readers.clear()
 
+    # -- escucha directa --
+    def _sync_monitor_buttons(self) -> None:
+        self._applying = True
+        for pair, b in self.monitor_btns.items():
+            on = self.state["escucha_directa"][pair]
+            b.setChecked(on)
+            b.setText("Activada" if on else "Apagada")
+            b.setEnabled(self.card_id is not None)
+        self._applying = False
+
+    def apply_monitor_state(self) -> None:
+        """Pone en la tarjeta lo que el panel recuerda (al abrir o reconectar)."""
+        if not self.card_id:
+            return
+        for pair, on in self.state["escucha_directa"].items():
+            device.set_direct_monitor(self.card_id, pair, on)
+
+    def on_monitor_toggled(self, pair: str, on: bool) -> None:
+        if self._applying or not self.card_id:
+            return
+        if device.set_direct_monitor(self.card_id, pair, on):
+            self.state["escucha_directa"][pair] = on
+            state.save(self.state)
+        self._sync_monitor_buttons()
+
     def closeEvent(self, ev) -> None:
         self.stop_meters()
         super().closeEvent(ev)
@@ -328,10 +376,13 @@ class MainWindow(QMainWindow):
         now_connected = s.card_id is not None
         if now_connected != self.connected:
             self.connected = now_connected
+            self.card_id = s.card_id
             if now_connected:
+                self.apply_monitor_state()
                 self.start_meters()
             else:
                 self.stop_meters()
+            self._sync_monitor_buttons()
 
         if not s.card_id:
             self.status.setText(f'<span style="color:{ROJO}">●</span> No conectada')
@@ -377,12 +428,5 @@ class MainWindow(QMainWindow):
         rates = s.playback.rates or s.capture.rates
         self.g_rate.set("rates", " · ".join(khz(r) for r in rates) or "—")
 
-        # monitor
-        labels = [lab for lab, _ in s.monitor]
-        if labels != self._mon_rows:
-            for i, lab in enumerate(labels):
-                if lab not in self._mon_rows:
-                    self.g_mon.row(lab, f"Monitor {lab}")
-            self._mon_rows = labels
-        for lab, on in s.monitor:
-            self.g_mon.set(lab, dot(on, "activado", "desactivado", off_is_bad=False))
+        # La escucha directa no se lee de ALSA (su caché miente, NOTAS.md):
+        # los botones muestran lo que el panel puso.

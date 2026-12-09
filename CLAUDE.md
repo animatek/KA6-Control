@@ -21,7 +21,11 @@ Empezado el 2026-12-09.
 - **Nada de DFU (actualizar firmware) sin un plan escrito y aprobado.** La tarjeta
   tiene interfaz DFU; un fallo ahí la puede dejar inservible.
 - **Antes de escribir un control nuevo, se prueba en el aparato y se apunta en
-  `NOTAS.md` qué hace.** El prototipo es de solo lectura a propósito.
+  `NOTAS.md` qué hace.** Hasta ahora el panel solo escribe la escucha directa.
+- **La escucha directa no se lee de ALSA**: su caché no es el estado real. El panel
+  guarda lo que puso en `~/.config/ka6-control/estado.json` y lo vuelve a aplicar
+  al abrirse y al reconectar la tarjeta. Cada cambio escribe los dos canales de
+  la pareja (primero al contrario, luego al deseado); el «general» no se usa.
 
 ## Cómo se arranca
 
@@ -37,6 +41,7 @@ Python 3 + PySide6 + numpy (ya instalados en el sistema). Necesita `amixer`,
 - `ka6control/device.py`: lee la tarjeta (sysfs, `/proc/asound`, `amixer`, PipeWire).
 - `ka6control/meters.py`: medidores con `pw-record` en crudo (6 canales AUX0-AUX5).
 - `ka6control/ui.py`: la ventana (Qt). Letra grande y la paleta de Animatek.
+- `ka6control/state.py`: el estado que el panel recuerda (escucha directa).
 - `NOTAS.md`: lo que se sabe de la tarjeta: hallazgos, preguntas abiertas.
 - `terceros/ni-instaladores/`: drivers, actualizadores y paneles de NI (Mac y PC).
 

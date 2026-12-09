@@ -2,8 +2,9 @@
 
 Panel de control para Linux de la Native Instruments Komplete Audio 6 (mk1).
 
-Prototipo de solo lectura: reloj (interno o S/PDIF), frecuencia y latencia reales,
-interruptores de monitor y medidores de las 6 entradas y las 6 salidas.
+Prototipo: reloj (interno o S/PDIF), frecuencia y latencia reales, medidores de las
+6 entradas y las 6 salidas, y la escucha directa por hardware en las salidas 1-2 y
+3-4, que el panel recuerda entre sesiones.
 
 ```bash
 ./ka6-control
