@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 import time
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QMainWindow, QPushButton, QSizePolicy, QSlider,
                                QVBoxLayout, QWidget)
 
@@ -426,6 +428,26 @@ QSlider::sub-page:horizontal:disabled {{ background: {G5}; }}
 """
 
 
+def logo_label(size: int) -> QLabel:
+    """El logo de Animatek (el SVG azul de UZZ-VCV-RACK), nítido en pantallas HiDPI."""
+    lab = QLabel()
+    path = Path(__file__).with_name("logo.svg")
+    r = QSvgRenderer(str(path))
+    if r.isValid():
+        dpr = QApplication.instance().devicePixelRatio() if QApplication.instance() else 1.0
+        pm = QPixmap(int(size * dpr), int(size * dpr))
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        r.render(p)
+        p.end()
+        pm.setDevicePixelRatio(dpr)
+        lab.setPixmap(pm)
+    lab.setFixedSize(size, size)
+    lab.setToolTip("Animatek")
+    return lab
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -449,6 +471,8 @@ class MainWindow(QMainWindow):
         self.status = QLabel()
         self.status.setObjectName("status")
         self.status.setTextFormat(Qt.RichText)
+        head.setSpacing(14)
+        head.addWidget(logo_label(40))
         head.addWidget(title)
         head.addStretch(1)
         head.addWidget(self.status)
