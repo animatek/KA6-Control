@@ -11,7 +11,8 @@ from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QGraphicsScene, QGraphicsView, QMainWindow,
+                               QGraphicsScene, QGraphicsView, QMainWindow, QMenu,
+                               QSystemTrayIcon,
                                QPushButton, QSizePolicy,
                                QSlider,
                                QVBoxLayout, QWidget)
@@ -552,6 +553,7 @@ class MainWindow(QMainWindow):
         self.view = ScaledView(root)
         self.setCentralWidget(self.view)
         self.setMinimumSize(320, 200)
+        self.setup_tray()
 
         # cabecera (arriba, siempre visible)
         head = QHBoxLayout()
@@ -1111,10 +1113,61 @@ class MainWindow(QMainWindow):
             m.setColumnStretch(1, 1)
         self.view.set_block_size()
 
+    # -- bandeja del sistema --
+    def setup_tray(self) -> None:
+        """Icono junto al reloj: cerrar la ventana la esconde ahí (sigue vigilando la
+        tarjeta y reponiendo la escucha); clic la muestra; «Salir» cierra de verdad."""
+        self._quitting = False
+        self.tray = None
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        self.tray = QSystemTrayIcon(QApplication.instance().windowIcon(), self)
+        self.tray.setToolTip("KA6 Control")
+        menu = QMenu()
+        menu.setStyleSheet(f"QMenu {{ background: {G2}; color: {TXT}; border: 1px solid {G0}; }}"
+                           f"QMenu::item {{ padding: 6px 18px; }}"
+                           f"QMenu::item:selected {{ background: {AZUL}; color: white; }}")
+        self._tray_menu = menu  # que no lo recoja el recolector
+        menu.addAction("Mostrar panel", self.show_from_tray)
+        menu.addSeparator()
+        menu.addAction("Salir", self.quit_app)
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(self.on_tray)
+        self.tray.show()
+
+    def on_tray(self, reason) -> None:
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            if self.isVisible() and not self.isMinimized():
+                self.close()  # a la bandeja
+            else:
+                self.show_from_tray()
+
+    def show_from_tray(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def quit_app(self) -> None:
+        self._quitting = True
+        self.close()
+        if self.tray:
+            self.tray.hide()
+        QApplication.instance().quit()
+
+    def showEvent(self, ev) -> None:
+        super().showEvent(ev)
+        if getattr(self, "connected", False) and not self.readers:
+            self.start_meters()
+
     def closeEvent(self, ev) -> None:
         self.state["ventana"] = [self.width(), self.height()]
         state.save(self.state)
+        # escondida no hace falta leer niveles: los medidores se paran y vuelven al mostrarla
         self.stop_meters()
+        if self.tray and not self._quitting:
+            ev.ignore()
+            self.hide()
+            return
         super().closeEvent(ev)
 
     # -- estado --
@@ -1130,7 +1183,8 @@ class MainWindow(QMainWindow):
                 self._seen_card = True
                 self.find_volume_nodes()
                 self.apply_mutes()
-                self.start_meters()
+                if self.isVisible():
+                    self.start_meters()
             else:
                 self.stop_meters()
             self._sync_monitor_buttons()
@@ -1187,8 +1241,8 @@ class MainWindow(QMainWindow):
         self.read_sub_vol()
         if self._tick % 5 == 1:
             self.read_sub_cut()
-        if self._tick % 5 == 0 and (not self.readers
-                                    or any(not r.isRunning() for r in self.readers)):
+        if self._tick % 5 == 0 and self.isVisible() and (
+                not self.readers or any(not r.isRunning() for r in self.readers)):
             self.start_meters()
 
         # cada 5 s: si la escucha por software se ha caído (PipeWire reiniciado), volver a ponerla

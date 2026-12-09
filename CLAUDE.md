@@ -76,6 +76,15 @@ de puerto. Si cambia lo que hay conectado, se cambian aquí y en `IN_NAMES`/`OUT
 Copias de ejemplo de las dos configuraciones en `ejemplos/` (sin el número de
 serie de la tarjeta: `<SERIE>`). Si cambias la tuya, actualiza el ejemplo.
 
+## Bandeja y una sola instancia
+
+Cerrar la ventana la **esconde en la bandeja** (`QSystemTrayIcon`): el panel sigue
+vigilando la tarjeta y reponiendo la escucha, pero para los medidores (`pw-record`)
+hasta que se vuelve a mostrar. Clic en el icono: mostrar u ocultar; botón derecho:
+«Salir». Solo hay un panel: `__main__.py` usa un `QLocalServer` («ka6-control») y una
+segunda apertura le pide al primero que se muestre y se cierra. Sin bandeja (otro
+escritorio), cerrar cierra como siempre.
+
 ## Lanzador
 
 `./instalar-lanzador.sh` pone `ka6-control.desktop` (con la ruta del repo) en

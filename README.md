@@ -17,6 +17,8 @@ No es un driver: en Linux la tarjeta ya funciona con el driver de clase USB Audi
 - **Subwoofer** (opcional): corte del paso bajo y volumen de una salida «Subwoofer»
   hecha con un filtro de PipeWire.
 - Aspecto oscuro inspirado en el mezclador de un DAW; la ventana se escala entera.
+- Al cerrar la ventana se queda en la **bandeja del sistema** (clic para volver,
+  botón derecho → Salir); abrirlo otra vez muestra el que ya estaba.
 
 ```bash
 ./ka6-control        # o: python3 -m ka6control
