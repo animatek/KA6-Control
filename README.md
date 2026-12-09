@@ -30,8 +30,12 @@ y alsa-utils (`amixer`). Lo que se ha averiguado de la tarjeta está en [NOTAS.m
 Para tenerlo en el menú de aplicaciones y en el escritorio, con su icono:
 
 ```bash
-./instalar-lanzador.sh
+./instalar-lanzador.sh                  # menú y escritorio
+./instalar-lanzador.sh --autoarranque   # además, arranca solo al iniciar sesión, en la bandeja
+./instalar-lanzador.sh --sin-autoarranque
 ```
+
+`./ka6-control --bandeja` arranca el panel escondido en la bandeja.
 
 ## Configuración de audio de ejemplo
 

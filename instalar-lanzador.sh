@@ -2,6 +2,11 @@
 # Instala el lanzador de KA6 Control en el menú de aplicaciones (y en el
 # escritorio, si existe la carpeta). Se puede volver a ejecutar sin problema;
 # si mueves el repo de sitio, vuelve a ejecutarlo.
+#
+#   ./instalar-lanzador.sh                  lanzador en el menú y el escritorio
+#   ./instalar-lanzador.sh --autoarranque   además, arranca solo al iniciar sesión,
+#                                           escondido en la bandeja
+#   ./instalar-lanzador.sh --sin-autoarranque   quita el autoarranque
 set -e
 REPO="$(dirname "$(readlink -f "$0")")"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -36,3 +41,19 @@ if [ -d "$DESK" ] && [ "$DESK" != "$HOME" ]; then
 else
     echo "Lanzador en el menú de aplicaciones"
 fi
+
+AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/ka6-control.desktop"
+case "$1" in
+    --autoarranque)
+        mkdir -p "$(dirname "$AUTOSTART")"
+        sed -e "s|^Exec=.*|Exec=\"$REPO/ka6-control\" --bandeja|" \
+            -e 's|^Name=KA6 Control$|Name=KA6 Control (bandeja)|' \
+            "$APPS/ka6-control.desktop" > "$AUTOSTART"
+        echo "X-GNOME-Autostart-enabled=true" >> "$AUTOSTART"
+        echo "Arrancará solo al iniciar sesión, escondido en la bandeja ($AUTOSTART)"
+        ;;
+    --sin-autoarranque)
+        rm -f "$AUTOSTART"
+        echo "Autoarranque quitado"
+        ;;
+esac

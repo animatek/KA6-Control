@@ -85,6 +85,11 @@ hasta que se vuelve a mostrar. Clic en el icono: mostrar u ocultar; botón derec
 segunda apertura le pide al primero que se muestre y se cierra. Sin bandeja (otro
 escritorio), cerrar cierra como siempre.
 
+**Autoarranque** (puesto el 2026-12-09): `~/.config/autostart/ka6-control.desktop`,
+que lanza `ka6-control --bandeja` (arranca escondido; espera hasta 30 s a que
+aparezca la bandeja al iniciar sesión). Lo pone y lo quita `instalar-lanzador.sh
+--autoarranque` / `--sin-autoarranque`.
+
 ## Lanzador
 
 `./instalar-lanzador.sh` pone `ka6-control.desktop` (con la ruta del repo) en
