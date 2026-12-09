@@ -380,6 +380,9 @@ class MainWindow(QMainWindow):
         self.vol_timer.setSingleShot(True)
         self.vol_timer.setInterval(40)
         self.vol_timer.timeout.connect(self.flush_volumes)
+        for st in self.s_in:
+            st.fader.setToolTip("Volumen de lo que recibe el ordenador (Bitwig, OBS…).\n"
+                                "No cambia la escucha directa: esa va por dentro de la tarjeta.")
         for side, strips in (("in", self.s_in), ("out", self.s_out)):
             for st in strips:
                 st.fader.valueChanged.connect(lambda _v, sd=side: self.on_fader(sd))

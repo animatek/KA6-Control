@@ -103,6 +103,9 @@ solo los mutes de la escucha directa. El volumen es el de PipeWire: la propiedad
 - `pw-cli set-param <id> Props '{ channelVolumes: [ ... ] }'` exige los 6 valores.
   El panel solo cambia los canales cuyo fader se ha movido y deja el valor exacto
   del resto (el fader va en pasos de 0,1 dB).
+- **El volumen de entrada no cambia la escucha directa**: esa va por hardware, de
+  la entrada a la salida. Solo cambia lo que recibe el ordenador (Bitwig, OBS…).
+  Comprobado: la entrada 1 a 0,25 baja 12 dB lo que llega por PipeWire.
 - **El volumen de entrada no evita la saturación**: se aplica después del
   conversor. Si un medidor de entrada llega a 0 dB, hay que bajar la ganancia en
   el mando de la tarjeta o el nivel del aparato.
