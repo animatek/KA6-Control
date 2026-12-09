@@ -1,0 +1,7 @@
+# Instaladores y firmwares de Native Instruments: nunca entran en Git
+terceros/
+__pycache__/
+*.pyc
+# Capturas USB (pueden llevar firmware o datos del aparato)
+*.pcap
+*.pcapng

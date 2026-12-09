@@ -1,0 +1,388 @@
+"""Ventana principal del prototipo: solo lectura."""
+
+from __future__ import annotations
+
+import math
+import time
+
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
+                               QMainWindow, QSizePolicy, QVBoxLayout, QWidget)
+
+from . import device
+from .meters import CHANNELS, MeterReader
+
+# Paleta de Animatek (la del tema de WordPress)
+AZUL = "#2C7FFF"
+AMBAR = "#FD9A00"
+ROJO = "#FB2C36"
+VERDE = "#00C950"
+FONDO = "#0F172B"      # slate-900
+TARJETA = "#1D293D"    # slate-800
+BORDE = "#314158"      # slate-700
+TEXTO = "#F1F5F9"      # slate-100
+SUAVE = "#90A1B9"      # slate-400
+
+DB_MIN = -60.0
+
+CLOCK_NAMES = {"Internal Clock": "Interno", "External Clock (S/PDIF)": "S/PDIF"}
+
+
+def es_num(x: float, dec: int = 0) -> str:
+    """Número con formato español: 48.002 / 5,3."""
+    s = f"{x:,.{dec}f}"
+    return s.replace(",", "·").replace(".", ",").replace("·", ".")
+
+
+def khz(hz: float) -> str:
+    v = hz / 1000
+    return f"{es_num(v, 1) if v % 1 else es_num(v)} kHz"
+
+
+# --- Medidor ---------------------------------------------------------------
+
+class Meter(QWidget):
+    HOLD_S = 1.5
+    FALL_DB_PER_S = 30.0
+
+    def __init__(self, label: str, parent=None):
+        super().__init__(parent)
+        self.label = label
+        self.db = DB_MIN
+        self.peak_db = DB_MIN
+        self.peak_t = 0.0
+        self.clip = False
+        self._last = time.monotonic()
+        self.setMinimumSize(44, 260)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def feed(self, linear: float) -> None:
+        now = time.monotonic()
+        dt = now - self._last
+        self._last = now
+        new_db = 20 * math.log10(linear) if linear > 1e-6 else DB_MIN
+        new_db = max(DB_MIN, min(0.0, new_db))
+        self.db = max(new_db, self.db - self.FALL_DB_PER_S * dt)
+        if new_db >= self.peak_db or now - self.peak_t > self.HOLD_S:
+            self.peak_db, self.peak_t = new_db, now
+        if linear >= 0.999:
+            self.clip = True
+        self.update()
+
+    def mousePressEvent(self, _ev) -> None:  # clic: borra el aviso de saturación
+        self.clip = False
+        self.update()
+
+    def _y(self, db: float, top: float, h: float) -> float:
+        return top + h * (db / DB_MIN)
+
+    def paintEvent(self, _ev) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        label_h, value_h, clip_h = 30, 26, 14
+        top = clip_h + 6
+        bar_h = h - top - label_h - value_h
+        bar = QRectF(w * 0.2, top, w * 0.6, bar_h)
+
+        # aviso de saturación
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(ROJO if self.clip else BORDE))
+        p.drawRoundedRect(QRectF(bar.x(), 0, bar.width(), clip_h), 3, 3)
+
+        p.setBrush(QColor(FONDO))
+        p.drawRoundedRect(bar, 4, 4)
+
+        # nivel, por tramos de color
+        segments = [(DB_MIN, -12.0, AZUL), (-12.0, -3.0, AMBAR), (-3.0, 0.0, ROJO)]
+        for lo, hi, col in segments:
+            if self.db <= lo:
+                continue
+            y1 = self._y(min(self.db, hi), bar.y(), bar_h)
+            y2 = self._y(lo, bar.y(), bar_h)
+            p.setBrush(QColor(col))
+            p.drawRect(QRectF(bar.x(), y1, bar.width(), y2 - y1))
+
+        # retención de pico
+        if self.peak_db > DB_MIN:
+            y = self._y(self.peak_db, bar.y(), bar_h)
+            p.setBrush(QColor(TEXTO))
+            p.drawRect(QRectF(bar.x(), y - 1.5, bar.width(), 3))
+
+        # valor y etiqueta
+        f = QFont(self.font())
+        f.setPointSizeF(self.font().pointSizeF() * 0.8)
+        p.setFont(f)
+        p.setPen(QColor(SUAVE))
+        txt = "-∞" if self.peak_db <= DB_MIN else es_num(self.peak_db, 1)
+        p.drawText(QRectF(0, top + bar_h, w, value_h), Qt.AlignCenter, txt)
+        f.setPointSizeF(self.font().pointSizeF() * 1.1)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(TEXTO))
+        p.drawText(QRectF(0, h - label_h, w, label_h), Qt.AlignCenter, self.label)
+
+
+class DbScale(QWidget):
+    """Escala de dB a la izquierda de cada grupo de medidores."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(40)
+        self.setMinimumHeight(260)
+
+    def paintEvent(self, _ev) -> None:
+        p = QPainter(self)
+        f = QFont(self.font())
+        f.setPointSizeF(self.font().pointSizeF() * 0.75)
+        p.setFont(f)
+        p.setPen(QColor(SUAVE))
+        top, bottom = 20, 30 + 26
+        bar_h = self.height() - top - bottom
+        for db in (0, -6, -12, -24, -36, -48, -60):
+            y = top + bar_h * (db / DB_MIN)
+            p.drawText(QRectF(0, y - 10, self.width() - 4, 20),
+                       Qt.AlignRight | Qt.AlignVCenter, str(db))
+
+
+def meter_group(title: str) -> tuple[QFrame, list[Meter]]:
+    box = card(title)
+    row = QHBoxLayout()
+    row.setSpacing(4)
+    row.addWidget(DbScale())
+    meters = [Meter(str(i + 1)) for i in range(CHANNELS)]
+    for m in meters:
+        row.addWidget(m)
+    box.layout().addLayout(row, 1)
+    return box, meters
+
+
+# --- Tarjetas de información ----------------------------------------------
+
+def card(title: str) -> QFrame:
+    f = QFrame()
+    f.setObjectName("card")
+    lay = QVBoxLayout(f)
+    lay.setContentsMargins(20, 16, 20, 18)
+    lay.setSpacing(10)
+    t = QLabel(title)
+    t.setObjectName("cardTitle")
+    lay.addWidget(t)
+    return f
+
+
+class InfoGrid(QGridLayout):
+    """Filas «clave: valor» actualizables."""
+
+    def __init__(self):
+        super().__init__()
+        self.setHorizontalSpacing(18)
+        self.setVerticalSpacing(8)
+        self._vals: dict[str, QLabel] = {}
+
+    def row(self, key: str, label: str) -> None:
+        r = self.rowCount()
+        k = QLabel(label)
+        k.setObjectName("key")
+        v = QLabel("—")
+        v.setObjectName("val")
+        v.setTextFormat(Qt.RichText)
+        self.addWidget(k, r, 0, Qt.AlignTop)
+        self.addWidget(v, r, 1)
+        self._vals[key] = v
+
+    def set(self, key: str, text: str) -> None:
+        self._vals[key].setText(text)
+
+
+def dot(ok: bool | None, yes: str = "sí", no: str = "no",
+        off_is_bad: bool = True) -> str:
+    col = SUAVE if ok is None else (VERDE if ok else (ROJO if off_is_bad else SUAVE))
+    word = "—" if ok is None else (yes if ok else no)
+    return f'<span style="color:{col}">●</span> {word}'
+
+
+# --- Ventana ---------------------------------------------------------------
+
+STYLE = f"""
+QWidget {{ background: {FONDO}; color: {TEXTO}; font-family: Inter; font-size: 15pt; }}
+QFrame#card {{ background: {TARJETA}; border: 1px solid {BORDE}; border-radius: 12px; }}
+QFrame#card QLabel, QFrame#card QWidget {{ background: transparent; }}
+QLabel#cardTitle {{ color: {AZUL}; font-weight: 700; font-size: 15pt;
+                    letter-spacing: 1px; text-transform: uppercase; }}
+QLabel#key {{ color: {SUAVE}; }}
+QLabel#val {{ font-weight: 600; }}
+QLabel#title {{ font-size: 24pt; font-weight: 800; }}
+QLabel#status {{ color: {SUAVE}; }}
+QLabel#note {{ color: {SUAVE}; font-size: 13pt; }}
+"""
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("KA6 Control")
+        self.resize(1320, 900)
+        self.setStyleSheet(STYLE)
+        f = self.font()
+        f.setPointSize(15)
+        self.setFont(f)
+
+        root = QWidget()
+        v = QVBoxLayout(root)
+        v.setContentsMargins(24, 20, 24, 24)
+        v.setSpacing(18)
+        self.setCentralWidget(root)
+
+        # cabecera (arriba, siempre visible)
+        head = QHBoxLayout()
+        title = QLabel("Komplete Audio 6")
+        title.setObjectName("title")
+        self.status = QLabel()
+        self.status.setObjectName("status")
+        self.status.setTextFormat(Qt.RichText)
+        head.addWidget(title)
+        head.addStretch(1)
+        head.addWidget(self.status)
+        v.addLayout(head)
+
+        # fila de información
+        info = QHBoxLayout()
+        info.setSpacing(18)
+
+        c = card("Reloj")
+        self.g_clock = InfoGrid()
+        self.g_clock.row("src", "Fuente")
+        self.g_clock.row("int", "Interno válido")
+        self.g_clock.row("spdif", "S/PDIF válido")
+        c.layout().addLayout(self.g_clock)
+        c.layout().addStretch(1)
+        info.addWidget(c, 1)
+
+        c = card("Frecuencia y latencia")
+        self.g_rate = InfoGrid()
+        self.g_rate.row("real", "Real (salida / entrada)")
+        self.g_rate.row("hw", "Tarjeta")
+        self.g_rate.row("pw", "PipeWire")
+        self.g_rate.row("rates", "Admite")
+        c.layout().addLayout(self.g_rate)
+        c.layout().addStretch(1)
+        info.addWidget(c, 2)
+
+        c = card("Monitor")
+        self.g_mon = InfoGrid()
+        c.layout().addLayout(self.g_mon)
+        note = QLabel("Controles «Monitor Control» del USB.\nQué hace cada uno: por confirmar.")
+        note.setObjectName("note")
+        c.layout().addWidget(note)
+        c.layout().addStretch(1)
+        info.addWidget(c, 1)
+        v.addLayout(info)
+
+        # medidores
+        meters = QHBoxLayout()
+        meters.setSpacing(18)
+        box_in, self.m_in = meter_group("Entradas")
+        box_out, self.m_out = meter_group("Salidas")
+        meters.addWidget(box_in, 1)
+        meters.addWidget(box_out, 1)
+        v.addLayout(meters, 1)
+
+        self.readers: list[MeterReader] = []
+        self.connected = False
+        self._mon_rows: list[str] = []
+
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(1000)
+        self.refresh()
+
+    # -- medidores --
+    def start_meters(self) -> None:
+        self.stop_meters()
+        nodes = device.find_pw_nodes()
+        if nodes.source:
+            r = MeterReader(nodes.source, monitor=False, parent=self)
+            r.levels.connect(lambda lv: [m.feed(x) for m, x in zip(self.m_in, lv)])
+            self.readers.append(r)
+        if nodes.sink:
+            r = MeterReader(nodes.sink, monitor=True, parent=self)
+            r.levels.connect(lambda lv: [m.feed(x) for m, x in zip(self.m_out, lv)])
+            self.readers.append(r)
+        for r in self.readers:
+            r.start()
+
+    def stop_meters(self) -> None:
+        for r in self.readers:
+            r.stop()
+        self.readers.clear()
+
+    def closeEvent(self, ev) -> None:
+        self.stop_meters()
+        super().closeEvent(ev)
+
+    # -- estado --
+    def refresh(self) -> None:
+        s = device.snapshot()
+        now_connected = s.card_id is not None
+        if now_connected != self.connected:
+            self.connected = now_connected
+            if now_connected:
+                self.start_meters()
+            else:
+                self.stop_meters()
+
+        if not s.card_id:
+            self.status.setText(f'<span style="color:{ROJO}">●</span> No conectada')
+            return
+        u = s.usb
+        usb_txt = ""
+        if u:
+            usb_txt = (f" · USB {'2.0' if u.speed_mbps == '480' else u.speed_mbps + ' Mbit/s'}"
+                       f" · bcdDevice {u.bcd_device}")
+        self.status.setText(f'<span style="color:{VERDE}">●</span> Conectada{usb_txt}')
+
+        # reloj
+        src = CLOCK_NAMES.get(s.clock_source or "", s.clock_source or "—")
+        self.g_clock.set("src", src)
+        self.g_clock.set("int", dot(s.clock_valid.get("Internal Clock")))
+        self.g_clock.set("spdif", dot(s.clock_valid.get("External Clock (S/PDIF)")))
+
+        # frecuencia
+        def hz(st: device.StreamState) -> str:
+            if not st.running or st.momentary_hz is None:
+                return f'<span style="color:{SUAVE}">parada</span>'
+            return f"{es_num(st.momentary_hz)} Hz"
+        self.g_rate.set("real", f"{hz(s.playback)}  /  {hz(s.capture)}")
+        hw = s.hw
+        if hw.rate:
+            self.g_rate.set("hw", f"{khz(hw.rate)} · periodo {hw.period_size} "
+                                  f"({es_num(hw.period_ms or 0, 1)} ms) · buffer {hw.buffer_size}")
+        else:
+            self.g_rate.set("hw", f'<span style="color:{SUAVE}">sin abrir</span>')
+        pw = s.pw_clock
+        try:
+            rate = int(pw.get("clock.rate", "0"))
+            q = int(pw.get("clock.quantum", "0"))
+            fr = int(pw.get("clock.force-rate", "0"))
+            fq = int(pw.get("clock.force-quantum", "0"))
+            txt = f"{khz(rate)} · quantum {q} ({es_num(1000 * q / rate, 1)} ms)"
+            forced = [x for x in (fr and f"frecuencia {khz(fr)}", fq and f"quantum {fq}") if x]
+            if forced:
+                txt += f' · <span style="color:{AMBAR}">forzado: {", ".join(forced)}</span>'
+            self.g_rate.set("pw", txt)
+        except (ValueError, ZeroDivisionError):
+            self.g_rate.set("pw", "—")
+        rates = s.playback.rates or s.capture.rates
+        self.g_rate.set("rates", " · ".join(khz(r) for r in rates) or "—")
+
+        # monitor
+        labels = [lab for lab, _ in s.monitor]
+        if labels != self._mon_rows:
+            for i, lab in enumerate(labels):
+                if lab not in self._mon_rows:
+                    self.g_mon.row(lab, f"Monitor {lab}")
+            self._mon_rows = labels
+        for lab, on in s.monitor:
+            self.g_mon.set(lab, dot(on, "activado", "desactivado", off_is_bad=False))
