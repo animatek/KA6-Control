@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="m" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#1E7F78"/>
+      <stop offset="0.5" stop-color="#24B979"/>
+      <stop offset="0.82" stop-color="#24B979"/>
+      <stop offset="0.9" stop-color="#FD9A00"/>
+      <stop offset="1" stop-color="#FF3B3B"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="#1A1D25"/>
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="none" stroke="#33384A" stroke-width="4"/>
+  <!-- cabeceras de color de cada pareja -->
+  <rect x="40"  y="44" width="48" height="22" rx="4" fill="#FD9A00"/>
+  <rect x="104" y="44" width="48" height="22" rx="4" fill="#22B8CF"/>
+  <rect x="168" y="44" width="48" height="22" rx="4" fill="#8B6CFF"/>
+  <!-- fondos de los medidores -->
+  <rect x="40"  y="76" width="48" height="140" fill="#14161C"/>
+  <rect x="104" y="76" width="48" height="140" fill="#14161C"/>
+  <rect x="168" y="76" width="48" height="140" fill="#14161C"/>
+  <!-- niveles: el degradado va de abajo (0) a arriba (pico) en cada barra -->
+  <rect x="44"  y="96"  width="40" height="120" fill="url(#m)"/>
+  <rect x="108" y="132" width="40" height="84"  fill="url(#m)"/>
+  <rect x="172" y="164" width="40" height="52"  fill="url(#m)"/>
+  <!-- picos -->
+  <rect x="44"  y="86"  width="40" height="4" fill="#FF3B3B"/>
+  <rect x="108" y="120" width="40" height="4" fill="#FF3B3B"/>
+  <rect x="172" y="152" width="40" height="4" fill="#FF3B3B"/>
+</svg>

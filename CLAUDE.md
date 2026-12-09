@@ -73,6 +73,17 @@ los canales que ven Bitwig y las demás apps (`node.channel-names`): «System L/
 posición (AUX), así que no depende de estos nombres; nada debe enlazar por nombre
 de puerto. Si cambia lo que hay conectado, se cambian aquí y en `IN_NAMES`/`OUT_NAMES` de `ui.py`.
 
+Copias de ejemplo de las dos configuraciones en `ejemplos/` (sin el número de
+serie de la tarjeta: `<SERIE>`). Si cambias la tuya, actualiza el ejemplo.
+
+## Lanzador
+
+`./instalar-lanzador.sh` pone `ka6-control.desktop` (con la ruta del repo) en
+`~/.local/share/applications` y en el escritorio, y el icono `ka6control/icon.svg`
+en `hicolor`. Si el repo cambia de sitio, volver a ejecutarlo. **Scripts nuevos:**
+`/mnt/SPEED` es NTFS y el repo tiene `core.fileMode=false`, así que hay que marcarlos
+con `git update-index --chmod=+x` antes del commit.
+
 ## Changelog
 
 Al terminar un cambio relevante, se apunta en el changelog compartido con

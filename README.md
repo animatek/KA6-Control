@@ -25,6 +25,29 @@ No es un driver: en Linux la tarjeta ya funciona con el driver de clase USB Audi
 Requiere Python 3, PySide6, numpy, PipeWire (con `pw-record`, `pw-dump`, `pw-cli`)
 y alsa-utils (`amixer`). Lo que se ha averiguado de la tarjeta está en [NOTAS.md](NOTAS.md).
 
+Para tenerlo en el menú de aplicaciones y en el escritorio, con su icono:
+
+```bash
+./instalar-lanzador.sh
+```
+
+## Configuración de audio de ejemplo
+
+El panel funciona solo con la tarjeta en el perfil **Pro Audio**. Hay dos extras
+opcionales en [`ejemplos/`](ejemplos); cada archivo explica dentro cómo se aplica y
+cómo deshacerlo:
+
+- **[`50-komplete-sub.conf`](ejemplos/50-komplete-sub.conf)** (PipeWire, va en
+  `~/.config/pipewire/pipewire.conf.d/`): crea una salida **«Subwoofer»** con paso
+  bajo (80 Hz de partida) hacia las salidas 3-4, y una salida **«Komplete + Sub»**
+  que manda el sonido a la vez a los monitores (1-2) y al sub. Con ella el recuadro
+  Subwoofer del panel cambia el corte y el volumen. Hay que poner el número de
+  serie de tu tarjeta donde dice `<SERIE>`.
+- **[`53-ka6-nombres.conf`](ejemplos/53-ka6-nombres.conf)** (WirePlumber, va en
+  `~/.config/wireplumber/wireplumber.conf.d/`): da nombre a los canales que ven
+  Bitwig y las demás aplicaciones («Monitores L», «Subwoofer L», «System L»…) en
+  vez de `AUX0`-`AUX5`. Necesita PipeWire 1.6 o más nuevo.
+
 ## Licencia
 
 **GPL-3.0-or-later** ([LICENSE](LICENSE)). El logo de Animatek (`ka6control/logo.svg`)
