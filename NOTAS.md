@@ -168,7 +168,7 @@ LEVEL IN/OUT, que solo dejan pasar la señal de un amplificador externo: **no
 amplifican satélites** (las NS-10 necesitan amplificador propio).
 
 En `50-komplete-sub.conf`, el mismo 2026-12-09: estéreo por las salidas 3-4 con
-corte a 120 Hz, luego a 80 Hz (retumbaba) y al final **sin filtro**, porque el sub
-ya filtra en sus entradas L/R. Medido sin filtro: 60, 160 y 1.000 Hz salen por 3-4
-al mismo nivel que por 1-2. Si vuelve a retumbar, la otra opción es la entrada LFE
+corte a 120 Hz, luego a 80 Hz (retumbaba), después sin filtro (el sub ya filtra
+en sus entradas L/R) y **de vuelta a 80 Hz**, que es como queda: sonaba mejor.
+Medido con 80 Hz: 60 Hz llega al sub a -2,4 dB y 160 Hz a -24 dB respecto a 1-2. Si vuelve a retumbar, la otra opción es la entrada LFE
 del sub con el filtro de PipeWire (ajustable) en mono por una salida.

@@ -51,7 +51,7 @@ Python 3 + PySide6 + numpy (ya instalados en el sistema). Necesita `amixer`,
 
 `~/.config/pipewire/pipewire.conf.d/50-komplete-sub.conf`: la salida
 "Komplete + Sub" y la salida "Subwoofer" del JBL SUB200/230, en estéreo por las
-salidas 3-4 y **sin filtro**: el sub filtra por dentro en sus entradas L/R. Cuando el panel
+salidas 3-4 con paso bajo a **80 Hz** (además del filtro interno del sub). Cuando el panel
 gestione el enrutado, ese archivo pasará a generarlo él.
 
 ## Changelog
