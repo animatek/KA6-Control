@@ -394,6 +394,23 @@ class MainWindow(QMainWindow):
         row.addWidget(self.sub_cut, 1)
         row.addWidget(self.sub_value)
         c.layout().addLayout(row)
+        row = QHBoxLayout()
+        k = QLabel("Volumen")
+        k.setObjectName("key")
+        self.sub_vol = Fader()
+        self.sub_vol.setOrientation(Qt.Horizontal)
+        self.sub_vol.setObjectName("level")
+        self.sub_vol.setMinimumWidth(160)
+        self.sub_vol.setToolTip("Volumen de la salida «Subwoofer». Doble clic: 0 dB.")
+        self.sub_vol_value = QLabel("—")
+        self.sub_vol_value.setObjectName("faderValue")
+        self.sub_vol_value.setMinimumWidth(64)
+        row.addWidget(k)
+        row.addWidget(self.sub_vol, 1)
+        row.addWidget(self.sub_vol_value)
+        c.layout().addLayout(row)
+        self.sub_vol.valueChanged.connect(self.on_sub_vol)
+        self.sub_vol_node: tuple[int, str] | None = None
         self.sub_cut.valueChanged.connect(self.on_sub_cut)
         self.sub_cut.sliderReleased.connect(self.save_sub_cut)
         self.sub_node: int | None = None
@@ -560,6 +577,35 @@ class MainWindow(QMainWindow):
             self.sub_value.setText(f"{round(hz)} Hz")
         self._applying = was
 
+    def read_sub_vol(self) -> None:
+        if self.sub_vol.isSliderDown():
+            return
+        node = self.sub_vol_node
+        full = device.read_volumes_full(*node) if node else None
+        if full is None:
+            nid = device.node_id(subwoofer.NODE_NAME)
+            node = (nid, subwoofer.NODE_NAME) if nid is not None else None
+            full = device.read_volumes_full(*node) if node else None
+        self.sub_vol_node = node if full else None
+        was = self._applying
+        self._applying = True
+        self.sub_vol.setEnabled(full is not None)
+        if full:
+            if any(abs(c - sv) > 1e-4 for c, sv in zip(*full)):
+                device.set_channel_volumes(node[0], full[0])
+            v = linear_to_fader(max(full[0]))
+            self.sub_vol.setValue(v)
+            self.sub_vol_value.setText(fader_text(v))
+        else:
+            self.sub_vol_value.setText("—")
+        self._applying = was
+
+    def on_sub_vol(self, v: int) -> None:
+        self.sub_vol_value.setText(fader_text(v))
+        if self._applying or self.sub_vol_node is None:
+            return
+        device.set_channel_volumes(self.sub_vol_node[0], [fader_to_linear(v)] * 2)
+
     def on_sub_cut(self, v: int) -> None:
         self.sub_value.setText(f"{v * 5} Hz")
         if self._applying or self.sub_node is None:
@@ -696,11 +742,16 @@ class MainWindow(QMainWindow):
         self._applying = True
         for side, strips in (("in", self.s_in), ("out", self.s_out)):
             node = self.vol_nodes.get(side)
-            vols = device.read_channel_volumes(*node) if node is not None else None
-            if vols is None:  # PipeWire reiniciado o nodo nuevo: buscarlo otra vez
+            full = device.read_volumes_full(*node) if node is not None else None
+            if full is None:  # PipeWire reiniciado o nodo nuevo: buscarlo otra vez
                 self.find_volume_nodes()
                 node = self.vol_nodes.get(side)
-                vols = device.read_channel_volumes(*node) if node is not None else None
+                full = device.read_volumes_full(*node) if node is not None else None
+            vols = full[0] if full else None
+            if full and any(abs(c - sv) > 1e-4 for c, sv in zip(*full)) \
+                    and side not in self.vol_pending:
+                # KDE o WirePlumber solo han cambiado channelVolumes: aplicarlo de verdad
+                device.set_channel_volumes(node[0], full[0])
             for i, st in enumerate(strips):
                 st.fader.setEnabled(vols is not None)
                 st.mute.setEnabled(vols is not None)
@@ -881,6 +932,7 @@ class MainWindow(QMainWindow):
 
         # cada 5 s: si PipeWire se ha reiniciado, los medidores mueren con él
         self._tick += 1
+        self.read_sub_vol()
         if self._tick % 5 == 1:
             self.read_sub_cut()
         if self._tick % 5 == 0 and (not self.readers

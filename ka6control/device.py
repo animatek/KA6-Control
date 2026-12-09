@@ -291,13 +291,35 @@ def node_id(name: str) -> int | None:
     return int(m[1]) if m else None
 
 
-def read_channel_volumes(nid: int, name: str) -> list[float] | None:
-    """None si el nodo ya no existe o el id ahora es de otro nodo."""
+def read_volumes_full(nid: int, name: str) -> tuple[list[float], list[float]] | None:
+    """(channelVolumes, softVolumes) del nodo, o None (ver read_channel_volumes)."""
     try:
         data = json.loads(_run(["pw-dump", str(nid)]) or "[]")
-        if data[0]["info"]["props"].get("node.name") != name:
+        obj = next((o for o in data if o.get("id") == nid), None)
+        if obj is None or obj["info"]["props"].get("node.name") != name:
             return None
-        for p in data[0]["info"]["params"].get("Props", []):
+        for p in obj["info"]["params"].get("Props", []):
+            if "channelVolumes" in p:
+                ch = [float(v) for v in p["channelVolumes"]]
+                return ch, [float(v) for v in p.get("softVolumes", ch)]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        pass
+    return None
+
+
+def read_channel_volumes(nid: int, name: str) -> list[float] | None:
+    """None si el nodo ya no existe o el id ahora es de otro nodo.
+
+    Ojo: `pw-dump <id>` devuelve también los objetos que mencionan ese id (los
+    puertos del nodo, por ejemplo), y no siempre en el mismo orden. Hay que
+    escoger el objeto cuyo id es exactamente ese.
+    """
+    try:
+        data = json.loads(_run(["pw-dump", str(nid)]) or "[]")
+        obj = next((o for o in data if o.get("id") == nid), None)
+        if obj is None or obj["info"]["props"].get("node.name") != name:
+            return None
+        for p in obj["info"]["params"].get("Props", []):
             if "channelVolumes" in p:
                 return [float(v) for v in p["channelVolumes"]]
     except (json.JSONDecodeError, IndexError, KeyError, TypeError):
@@ -306,8 +328,14 @@ def read_channel_volumes(nid: int, name: str) -> list[float] | None:
 
 
 def set_channel_volumes(nid: int, volumes: list[float]) -> bool:
+    """Escribe el volumen en channelVolumes Y en softVolumes.
+
+    En las salidas pro-audio, PipeWire no pasa channelVolumes a softVolumes (que
+    es el que se aplica de verdad); en las entradas sí. Escribir los dos con el
+    mismo valor es seguro: no se multiplican (comprobado en la entrada 1).
+    """
     vals = ", ".join(f"{max(0.0, min(1.0, v)):.6f}" for v in volumes)
     r = subprocess.run(["pw-cli", "set-param", str(nid), "Props",
-                        f"{{ channelVolumes: [ {vals} ] }}"],
+                        f"{{ channelVolumes: [ {vals} ], softVolumes: [ {vals} ] }}"],
                        capture_output=True, timeout=2)
     return r.returncode == 0

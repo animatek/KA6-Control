@@ -184,3 +184,22 @@ pico, porque sonaba música a la vez): 70 Hz -29,4 dB · 80 Hz -24,8 · 90 Hz -2
 
 El panel tiene un deslizador de 40 a 160 Hz en pasos de 5: cambia en caliente
 mientras se mueve y, al soltar, guarda el valor en `50-komplete-sub.conf`.
+
+## Faders de salida: dos fallos (2026-12-09)
+
+1. **`pw-dump <id>` devuelve también los objetos que mencionan ese id** (los
+   puertos del nodo), no siempre en el mismo orden. El panel cogía el primero:
+   con el nodo de salida era un puerto, así que creía que el nodo no existía y
+   desactivaba los faders. Ahora escoge el objeto cuyo id es exactamente ese.
+2. **En las salidas pro-audio, PipeWire no pasa `channelVolumes` a `softVolumes`**,
+   que es el volumen que se aplica de verdad; en las entradas sí (entrada 1 a 0,25:
+   `softVolumes` 0,25 y -12 dB medidos). En las salidas, `channelVolumes` cambiaba
+   y `softVolumes` seguía a 1,0, así que muy probablemente los faders de salida
+   nunca bajaron el sonido (los medidores leen antes del volumen y no lo dejaban
+   ver). Ahora el panel escribe los dos con el mismo valor (no se multiplican:
+   comprobado en la entrada 1) y los iguala si algo cambia solo `channelVolumes`
+   (KDE, WirePlumber al restaurar). **Pendiente de confirmar de oído.**
+   Nota: `params = [ "monitor.channel-volumes" true ]` hace que el monitor aplique
+   `channelVolumes` por su cuenta: no sirve para medir lo que sale por el cable.
+
+El fader de volumen del recuadro Subwoofer usa lo mismo sobre el nodo `subwoofer`.
