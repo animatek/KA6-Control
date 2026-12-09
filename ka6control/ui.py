@@ -7,10 +7,12 @@ from pathlib import Path
 import time
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
+from PySide6.QtGui import (QColor, QFont, QKeySequence, QLinearGradient, QPainter,
+                           QPixmap, QShortcut)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QMainWindow, QPushButton, QSizePolicy, QSlider,
+                               QMainWindow, QPushButton, QScrollArea, QSizePolicy,
+                               QSlider,
                                QVBoxLayout, QWidget)
 
 from . import device, softmon, state, subwoofer
@@ -248,8 +250,11 @@ class ValueRow(QWidget):
         p = QPainter(self)
         p.setFont(_small(self, 0.72))
         r = QRectF(4, 0, self.width() - 8, self.height())
-        p.setPen(QColor(TXT_3))
-        p.drawText(r, Qt.AlignLeft | Qt.AlignVCenter, self.peak)
+        fm = p.fontMetrics()
+        if fm.horizontalAdvance(self.peak + self.fader) + 8 <= r.width():
+            # si no caben los dos, manda el del fader
+            p.setPen(QColor(TXT_3))
+            p.drawText(r, Qt.AlignLeft | Qt.AlignVCenter, self.peak)
         p.setPen(QColor(AZUL_C))
         p.drawText(r, Qt.AlignRight | Qt.AlignVCenter, self.fader)
         p.setPen(QColor(G5))
@@ -267,6 +272,7 @@ class HeadButton(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Clic: mute (silencia el canal y recuerda su nivel)")
         self.setFixedHeight(48)
+        self.setMinimumWidth(36)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def paintEvent(self, _ev) -> None:
@@ -284,8 +290,9 @@ class HeadButton(QPushButton):
         f.setWeight(QFont.ExtraBold)
         p.setFont(f)
         p.setPen(ink)
-        p.drawText(top if self.name or muted else self.rect(),
-                   Qt.AlignCenter, self.name or str(self.n))
+        label = p.fontMetrics().elidedText(self.name or str(self.n), Qt.ElideRight,
+                                           self.width() - 4)
+        p.drawText(top if self.name or muted else self.rect(), Qt.AlignCenter, label)
         f.setPointSizeF(11)
         f.setWeight(QFont.Bold if muted else QFont.DemiBold)
         p.setFont(f)
@@ -416,6 +423,7 @@ class InfoGrid(QGridLayout):
         v = QLabel("—")
         v.setObjectName("val")
         v.setTextFormat(Qt.RichText)
+        v.setWordWrap(True)  # si la ventana es estrecha, baja de línea en vez de forzar ancho
         self.addWidget(k, r, 0, Qt.AlignTop)
         self.addWidget(v, r, 1)
         self._vals[key] = v
@@ -435,6 +443,10 @@ def dot(ok: bool | None, yes: str = "sí", no: str = "no",
 
 STYLE = f"""
 QWidget {{ background: {G0}; color: {TXT}; font-family: Inter; font-size: 15pt; }}
+QScrollBar {{ background: {G0}; width: 10px; height: 10px; }}
+QScrollBar::handle {{ background: {G6}; border-radius: 4px; min-height: 30px; min-width: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 QToolTip {{ background: {G3}; color: {TXT}; border: 1px solid {G5}; }}
 QFrame#card {{ background: {G2}; border: 1px solid {G0}; border-radius: 4px; }}
 QFrame#card QLabel, QFrame#card QWidget {{ background: transparent; }}
@@ -490,17 +502,27 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("KA6 Control")
-        self.resize(1320, 900)
         self.setStyleSheet(STYLE)
         f = self.font()
         f.setPointSize(15)
         self.setFont(f)
 
+        self.restart_requested = False
         root = QWidget()
         v = QVBoxLayout(root)
         v.setContentsMargins(24, 20, 24, 24)
         v.setSpacing(18)
-        self.setCentralWidget(root)
+        # la ventana se puede hacer tan pequeña como se quiera: si no cabe, desplaza
+        scroll = QScrollArea()
+        scroll.setWidget(root)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        self.setCentralWidget(scroll)
+        self.setMinimumSize(400, 300)
+        for keys, step in ((("Ctrl++", "Ctrl+=", QKeySequence.ZoomIn), 1),
+                           (("Ctrl+-", QKeySequence.ZoomOut), -1), (("Ctrl+0",), 0)):
+            for k in keys:
+                QShortcut(QKeySequence(k), self, activated=lambda st=step: self.zoom(st))
 
         # cabecera (arriba, siempre visible)
         head = QHBoxLayout()
@@ -674,6 +696,11 @@ class MainWindow(QMainWindow):
         self.connected = False
         self.card_id: str | None = None
         self.state = state.load()
+        if self.state["ventana"]:
+            self.resize(*self.state["ventana"])
+        else:  # la primera vez, el tamaño en que todo cabe sin partir textos (sin pasarse de la pantalla)
+            avail = self.screen().availableGeometry().size()
+            self.resize(min(1510, avail.width()), min(920, avail.height()))
         self._applying = False
         self._sync_mutes()
         self._sync_links()
@@ -1018,7 +1045,20 @@ class MainWindow(QMainWindow):
         if not self.level.isSliderDown():
             state.save(self.state)
 
+    def zoom(self, step: int) -> None:
+        """Ctrl+ / Ctrl- / Ctrl+0: cambia el tamaño de todo y reabre la ventana."""
+        cur = self.state["zoom"]
+        new = state.ZOOM_DEFAULT if step == 0 else round(cur + 0.05 * step, 2)
+        new = max(state.ZOOM_MIN, min(state.ZOOM_MAX, new))
+        if abs(new - cur) < 1e-6:
+            return
+        self.state["zoom"] = new
+        self.restart_requested = True
+        self.close()
+
     def closeEvent(self, ev) -> None:
+        self.state["ventana"] = [self.width(), self.height()]
+        state.save(self.state)
         self.stop_meters()
         super().closeEvent(ev)
 

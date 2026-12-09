@@ -34,6 +34,11 @@ Empezado el 2026-12-09.
 ./ka6-control          # o: python3 -m ka6control
 ```
 
+Tamaño: **Ctrl − / Ctrl + / Ctrl 0** cambian el zoom (85 % de partida, del 60 al
+140 %). Es `QT_SCALE_FACTOR`, que solo se lee al arrancar: el panel guarda el zoom,
+se cierra limpio (para los medidores) y se vuelve a abrir solo. La ventana se puede
+hacer tan pequeña como se quiera (desplaza) y recuerda su tamaño.
+
 Python 3 + PySide6 + numpy (ya instalados en el sistema). Necesita `amixer`,
 `pw-record`, `pw-metadata` y `pw-dump`.
 
