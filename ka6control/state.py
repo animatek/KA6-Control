@@ -6,6 +6,8 @@ panel recuerda lo que puso y lo vuelve a aplicar al abrirse y al reconectar.
     escucha_directa: qué parejas de salida reciben la escucha
     modo:            "hardware" (sin retardo, sin nivel) o "software" (PipeWire)
     nivel_software:  nivel de la escucha por software, en décimas de dB
+    mute:            canales en mute, por lado ("in"/"out"), 6 valores
+    nivel_mute:      nivel lineal al que vuelve cada canal al quitar el mute
 """
 
 from __future__ import annotations
@@ -19,7 +21,9 @@ PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "ka6-c
 
 def default() -> dict:
     return {"escucha_directa": {"1-2": False, "3-4": False},
-            "modo": "hardware", "nivel_software": 0}
+            "modo": "hardware", "nivel_software": 0,
+            "mute": {"in": [False] * 6, "out": [False] * 6},
+            "nivel_mute": {"in": [1.0] * 6, "out": [1.0] * 6}}
 
 
 def load() -> dict:
@@ -32,6 +36,14 @@ def load() -> dict:
     st["escucha_directa"] = {k: bool(ed.get(k, False)) for k in st["escucha_directa"]}
     if data.get("modo") in ("hardware", "software"):
         st["modo"] = data["modo"]
+    for side in ("in", "out"):
+        try:
+            m = [bool(x) for x in data["mute"][side]][:6]
+            lv = [max(0.0, min(1.0, float(x))) for x in data["nivel_mute"][side]][:6]
+            if len(m) == 6 and len(lv) == 6:
+                st["mute"][side], st["nivel_mute"][side] = m, lv
+        except (KeyError, TypeError, ValueError):
+            pass
     try:
         st["nivel_software"] = max(-600, min(0, int(data.get("nivel_software", 0))))
     except (TypeError, ValueError):

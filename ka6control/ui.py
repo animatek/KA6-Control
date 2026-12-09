@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import time
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QMainWindow, QPushButton, QSizePolicy, QSlider,
@@ -130,8 +130,9 @@ class Meter(QWidget):
 class DbScale(QWidget):
     """Escala de dB a la izquierda de cada grupo de medidores."""
 
-    def __init__(self, parent=None):
+    def __init__(self, meter: "Meter | None" = None, parent=None):
         super().__init__(parent)
+        self.meter = meter  # se alinea con la barra de este medidor
         self.setFixedWidth(40)
         self.setMinimumHeight(260)
 
@@ -141,8 +142,13 @@ class DbScale(QWidget):
         f.setPointSizeF(self.font().pointSizeF() * 0.75)
         p.setFont(f)
         p.setPen(QColor(SUAVE))
-        top, bottom = 20, 30 + 26
-        bar_h = self.height() - top - bottom
+        if self.meter is not None:
+            dy = self.meter.mapToGlobal(QPoint(0, 0)).y() - self.mapToGlobal(QPoint(0, 0)).y()
+            top = dy + 20
+            bar_h = self.meter.height() - 20 - 56
+        else:
+            top = 20
+            bar_h = self.height() - top - 56
         for db in (0, -6, -12, -24, -36, -48, -60):
             y = top + bar_h * (db / DB_MIN)
             p.drawText(QRectF(0, y - 10, self.width() - 4, 20),
@@ -205,6 +211,12 @@ class Strip(QWidget):
         self.value.setObjectName("faderValue")
         self.value.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.value)
+        self.mute = QPushButton("M")
+        self.mute.setObjectName("mute")
+        self.mute.setCheckable(True)
+        self.mute.setCursor(Qt.PointingHandCursor)
+        self.mute.setToolTip("Mute: silencia este canal y recuerda su nivel")
+        lay.addWidget(self.mute, 0, Qt.AlignHCenter)
         self.fader.valueChanged.connect(lambda v: self.value.setText(fader_text(v)))
 
 
@@ -212,8 +224,8 @@ def meter_group(title: str) -> tuple[QFrame, list[Strip]]:
     box = card(title)
     row = QHBoxLayout()
     row.setSpacing(6)
-    row.addWidget(DbScale())
     strips = [Strip(i + 1) for i in range(CHANNELS)]
+    row.addWidget(DbScale(strips[0].meter))
     for st in strips:
         row.addWidget(st)
     box.layout().addLayout(row, 1)
@@ -292,6 +304,9 @@ QSlider::handle:horizontal {{ background: {TEXTO}; border: 2px solid {AMBAR};
                               width: 14px; height: 22px; margin: -9px 0; border-radius: 4px; }}
 QSlider::groove:horizontal:disabled {{ background: {BORDE}; }}
 QSlider::sub-page:horizontal:disabled {{ background: {BORDE}; }}
+QPushButton#mute {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BORDE};
+                    border-radius: 6px; padding: 2px 10px; font-weight: 800; }}
+QPushButton#mute:checked {{ background: {ROJO}; color: white; border-color: {ROJO}; }}
 QLabel#faderValue {{ color: {AMBAR}; font-size: 12pt; font-weight: 600; }}
 QSlider::groove:vertical {{ background: {FONDO}; width: 6px; border-radius: 3px; }}
 QSlider::sub-page:vertical {{ background: {FONDO}; border-radius: 3px; }}
@@ -429,8 +444,9 @@ class MainWindow(QMainWindow):
                                 "y la escucha por software). No cambia la escucha por\n"
                                 "hardware: esa va por dentro de la tarjeta.")
         for side, strips in (("in", self.s_in), ("out", self.s_out)):
-            for st in strips:
+            for i, st in enumerate(strips):
                 st.fader.valueChanged.connect(lambda _v, sd=side: self.on_fader(sd))
+                st.mute.toggled.connect(lambda on, sd=side, ch=i: self.on_mute(sd, ch, on))
         meters.addWidget(box_in, 1)
         meters.addWidget(box_out, 1)
         v.addLayout(meters, 1)
@@ -440,6 +456,7 @@ class MainWindow(QMainWindow):
         self.card_id: str | None = None
         self.state = state.load()
         self._applying = False
+        self._sync_mutes()
         self._seen_card = False  # la primera conexión no reinicia la escucha
         self.sw_nodes: dict[str, int] = {}  # pareja -> id del nodo del pw-loopback
         self._tick = 0
@@ -489,15 +506,72 @@ class MainWindow(QMainWindow):
         for side in list(self.vol_pending):
             node = self.vol_nodes.get(side)
             strips = self.s_in if side == "in" else self.s_out
+            muted = self.state["mute"][side]
             current = device.read_channel_volumes(*node) if node is not None else None
             if current is not None:
                 # solo cambian los canales cuyo fader se ha movido; el resto
-                # conserva su valor exacto (el fader redondea a 0,1 dB)
-                new = [v if linear_to_fader(v) == st.fader.value()
-                       else fader_to_linear(st.fader.value())
-                       for v, st in zip(current, strips)]
+                # conserva su valor exacto (el fader redondea a 0,1 dB).
+                # En mute, el fader cambia el nivel al que volverá, no el actual.
+                new = []
+                for i, (v, st) in enumerate(zip(current, strips)):
+                    if muted[i]:
+                        lm = self.state["nivel_mute"][side][i]
+                        if linear_to_fader(lm) != st.fader.value():
+                            self.state["nivel_mute"][side][i] = fader_to_linear(st.fader.value())
+                        new.append(0.0)
+                    elif linear_to_fader(v) == st.fader.value():
+                        new.append(v)
+                    else:
+                        new.append(fader_to_linear(st.fader.value()))
                 device.set_channel_volumes(node[0], new)
+                if any(muted):
+                    state.save(self.state)
         self.vol_pending.clear()
+
+    # -- mute --
+    def _sync_mutes(self) -> None:
+        """Botones M y, en los canales en mute, el fader con su nivel guardado."""
+        was = self._applying
+        self._applying = True
+        for side, strips in (("in", self.s_in), ("out", self.s_out)):
+            for i, st in enumerate(strips):
+                m = self.state["mute"][side][i]
+                st.mute.setChecked(m)
+                if m:
+                    st.fader.setValue(linear_to_fader(self.state["nivel_mute"][side][i]))
+        self._applying = was
+
+    def apply_mutes(self) -> None:
+        """Al conectar: los canales en mute, a cero en PipeWire."""
+        for side in ("in", "out"):
+            muted = self.state["mute"][side]
+            node = self.vol_nodes.get(side)
+            if not any(muted) or node is None:
+                continue
+            cur = device.read_channel_volumes(*node)
+            if cur is not None:
+                device.set_channel_volumes(node[0], [0.0 if m else v for v, m in zip(cur, muted)])
+
+    def on_mute(self, side: str, ch: int, on: bool) -> None:
+        if self._applying:
+            return
+        node = self.vol_nodes.get(side)
+        cur = device.read_channel_volumes(*node) if node is not None else None
+        if cur is None:
+            self._sync_mutes()
+            return
+        if on:
+            # guarda el nivel exacto; si ya estaba a cero, el del fader
+            strips = self.s_in if side == "in" else self.s_out
+            keep = cur[ch] if cur[ch] > 1e-6 else fader_to_linear(strips[ch].fader.value())
+            self.state["nivel_mute"][side][ch] = keep
+            cur[ch] = 0.0
+        else:
+            cur[ch] = self.state["nivel_mute"][side][ch]
+        self.state["mute"][side][ch] = on
+        device.set_channel_volumes(node[0], cur)
+        state.save(self.state)
+        self._sync_mutes()
 
     def read_volumes(self) -> None:
         """Pone los faders como estén en PipeWire (por si se cambian desde KDE)."""
@@ -511,9 +585,18 @@ class MainWindow(QMainWindow):
                 vols = device.read_channel_volumes(*node) if node is not None else None
             for i, st in enumerate(strips):
                 st.fader.setEnabled(vols is not None)
+                st.mute.setEnabled(vols is not None)
                 if vols is None or i >= len(vols) or st.fader.isSliderDown() \
                         or side in self.vol_pending:
                     continue
+                if self.state["mute"][side][i]:
+                    if vols[i] > 1e-6:
+                        # alguien lo ha subido desde fuera (KDE): ya no está en mute
+                        self.state["mute"][side][i] = False
+                        st.mute.setChecked(False)
+                        state.save(self.state)
+                    else:
+                        continue  # el fader enseña el nivel guardado
                 st.fader.setValue(linear_to_fader(vols[i]))
         self._applying = False
 
@@ -626,6 +709,7 @@ class MainWindow(QMainWindow):
                 self.apply_monitor_state(restart=self._seen_card)
                 self._seen_card = True
                 self.find_volume_nodes()
+                self.apply_mutes()
                 self.start_meters()
             else:
                 self.stop_meters()

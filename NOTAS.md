@@ -136,3 +136,16 @@ de las entradas 1-2 (AUX0-AUX1) a AUX0-AUX1 o AUX2-AUX3, con nivel propio
   vuelta de la tarjeta; en total unos 10-15 ms.
 - Probado sin ventana: cambio de modo, parejas, nivel (-12 dB = 0,251), reabrir el
   panel sin duplicar y parada al volver a hardware. 1 xrun en toda la prueba.
+
+## Mute por canal (2026-12-09)
+
+PipeWire solo tiene mute por nodo, no por canal. El botón M del panel pone el canal
+a 0 en `channelVolumes` y guarda su nivel en `estado.json` (`nivel_mute`) para
+devolverlo al quitar el mute. Con el mute puesto, el fader enseña y cambia el nivel
+guardado. Si el canal sube desde fuera (KDE), el panel lo toma como mute quitado.
+Probado sin ventana en la entrada 6.
+
+## Mando MAIN (salidas 1-2)
+
+No aparece en los controles USB y los medidores no se mueven al girarlo: se
+supone **analógico**, después del conversor. Sin confirmar con eventos de la tarjeta.
