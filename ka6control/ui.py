@@ -8,7 +8,7 @@ import time
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel,
-                               QMainWindow, QPushButton, QSizePolicy,
+                               QMainWindow, QPushButton, QSizePolicy, QSlider,
                                QVBoxLayout, QWidget)
 
 from . import device, state
@@ -147,16 +147,75 @@ class DbScale(QWidget):
                        Qt.AlignRight | Qt.AlignVCenter, str(db))
 
 
-def meter_group(title: str) -> tuple[QFrame, list[Meter]]:
+# --- Fader ------------------------------------------------------------------
+
+FADER_MIN = -600  # décimas de dB; el tope de abajo es silencio
+
+
+def fader_to_linear(v: int) -> float:
+    return 0.0 if v <= FADER_MIN else 10 ** (v / 200)
+
+
+def linear_to_fader(lin: float) -> int:
+    if lin <= 1e-6:
+        return FADER_MIN
+    return max(FADER_MIN + 1, min(0, round(200 * math.log10(lin))))
+
+
+def fader_text(v: int) -> str:
+    return "-∞" if v <= FADER_MIN else f"{es_num(v / 10, 1)} dB"
+
+
+class Fader(QSlider):
+    """Fader vertical en dB. Doble clic: vuelve a 0 dB."""
+
+    def __init__(self, parent=None):
+        super().__init__(Qt.Vertical, parent)
+        self.setRange(FADER_MIN, 0)
+        self.setSingleStep(5)
+        self.setPageStep(30)
+        self.setValue(0)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mouseDoubleClickEvent(self, _ev) -> None:
+        self.setValue(0)
+
+
+class Strip(QWidget):
+    """Medidor + fader de un canal, con el valor del fader debajo."""
+
+    def __init__(self, n: int, parent=None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        row = QHBoxLayout()
+        row.setSpacing(2)
+        self.meter = Meter(str(n))
+        self.fader = Fader()
+        col = QVBoxLayout()
+        col.setContentsMargins(0, 20, 0, 56)  # alineado con la barra del medidor
+        col.addWidget(self.fader)
+        row.addWidget(self.meter, 1)
+        row.addLayout(col)
+        lay.addLayout(row, 1)
+        self.value = QLabel(fader_text(0))
+        self.value.setObjectName("faderValue")
+        self.value.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self.value)
+        self.fader.valueChanged.connect(lambda v: self.value.setText(fader_text(v)))
+
+
+def meter_group(title: str) -> tuple[QFrame, list[Strip]]:
     box = card(title)
     row = QHBoxLayout()
-    row.setSpacing(4)
+    row.setSpacing(6)
     row.addWidget(DbScale())
-    meters = [Meter(str(i + 1)) for i in range(CHANNELS)]
-    for m in meters:
-        row.addWidget(m)
+    strips = [Strip(i + 1) for i in range(CHANNELS)]
+    for st in strips:
+        row.addWidget(st)
     box.layout().addLayout(row, 1)
-    return box, meters
+    return box, strips
 
 
 # --- Tarjetas de información ----------------------------------------------
@@ -222,6 +281,13 @@ QPushButton#toggle {{ background: {FONDO}; color: {SUAVE}; border: 1px solid {BO
                       min-width: 130px; }}
 QPushButton#toggle:checked {{ background: {AZUL}; color: white; border-color: {AZUL}; }}
 QPushButton#toggle:disabled {{ color: {BORDE}; }}
+QLabel#faderValue {{ color: {AMBAR}; font-size: 12pt; font-weight: 600; }}
+QSlider::groove:vertical {{ background: {FONDO}; width: 6px; border-radius: 3px; }}
+QSlider::sub-page:vertical {{ background: {FONDO}; border-radius: 3px; }}
+QSlider::add-page:vertical {{ background: {SUAVE}; border-radius: 3px; }}
+QSlider::handle:vertical {{ background: {TEXTO}; border: 2px solid {AMBAR};
+                            height: 14px; width: 22px; margin: 0 -9px; border-radius: 4px; }}
+QSlider:disabled {{ }}
 """
 
 
@@ -303,8 +369,20 @@ class MainWindow(QMainWindow):
         # medidores
         meters = QHBoxLayout()
         meters.setSpacing(18)
-        box_in, self.m_in = meter_group("Entradas")
-        box_out, self.m_out = meter_group("Salidas")
+        box_in, self.s_in = meter_group("Entradas")
+        box_out, self.s_out = meter_group("Salidas")
+        self.m_in = [st.meter for st in self.s_in]
+        self.m_out = [st.meter for st in self.s_out]
+        # volumen: nodo de PipeWire de cada lado, y escritura agrupada cada 40 ms
+        self.vol_nodes: dict[str, tuple[int, str] | None] = {"in": None, "out": None}
+        self.vol_pending: set[str] = set()
+        self.vol_timer = QTimer(self)
+        self.vol_timer.setSingleShot(True)
+        self.vol_timer.setInterval(40)
+        self.vol_timer.timeout.connect(self.flush_volumes)
+        for side, strips in (("in", self.s_in), ("out", self.s_out)):
+            for st in strips:
+                st.fader.valueChanged.connect(lambda _v, sd=side: self.on_fader(sd))
         meters.addWidget(box_in, 1)
         meters.addWidget(box_out, 1)
         v.addLayout(meters, 1)
@@ -340,6 +418,53 @@ class MainWindow(QMainWindow):
         for r in self.readers:
             r.stop()
         self.readers.clear()
+
+    # -- volumen --
+    def find_volume_nodes(self) -> None:
+        nodes = device.find_pw_nodes()
+        def pair(name: str | None) -> tuple[int, str] | None:
+            nid = device.node_id(name) if name else None
+            return (nid, name) if nid is not None and name else None
+        self.vol_nodes = {"in": pair(nodes.source), "out": pair(nodes.sink)}
+
+    def on_fader(self, side: str) -> None:
+        if self._applying:
+            return
+        self.vol_pending.add(side)
+        if not self.vol_timer.isActive():
+            self.vol_timer.start()
+
+    def flush_volumes(self) -> None:
+        for side in list(self.vol_pending):
+            node = self.vol_nodes.get(side)
+            strips = self.s_in if side == "in" else self.s_out
+            current = device.read_channel_volumes(*node) if node is not None else None
+            if current is not None:
+                # solo cambian los canales cuyo fader se ha movido; el resto
+                # conserva su valor exacto (el fader redondea a 0,1 dB)
+                new = [v if linear_to_fader(v) == st.fader.value()
+                       else fader_to_linear(st.fader.value())
+                       for v, st in zip(current, strips)]
+                device.set_channel_volumes(node[0], new)
+        self.vol_pending.clear()
+
+    def read_volumes(self) -> None:
+        """Pone los faders como estén en PipeWire (por si se cambian desde KDE)."""
+        self._applying = True
+        for side, strips in (("in", self.s_in), ("out", self.s_out)):
+            node = self.vol_nodes.get(side)
+            vols = device.read_channel_volumes(*node) if node is not None else None
+            if vols is None:  # PipeWire reiniciado o nodo nuevo: buscarlo otra vez
+                self.find_volume_nodes()
+                node = self.vol_nodes.get(side)
+                vols = device.read_channel_volumes(*node) if node is not None else None
+            for i, st in enumerate(strips):
+                st.fader.setEnabled(vols is not None)
+                if vols is None or i >= len(vols) or st.fader.isSliderDown() \
+                        or side in self.vol_pending:
+                    continue
+                st.fader.setValue(linear_to_fader(vols[i]))
+        self._applying = False
 
     # -- escucha directa --
     def _sync_monitor_buttons(self) -> None:
@@ -379,6 +504,7 @@ class MainWindow(QMainWindow):
             self.card_id = s.card_id
             if now_connected:
                 self.apply_monitor_state()
+                self.find_volume_nodes()
                 self.start_meters()
             else:
                 self.stop_meters()
@@ -427,6 +553,8 @@ class MainWindow(QMainWindow):
             self.g_rate.set("pw", "—")
         rates = s.playback.rates or s.capture.rates
         self.g_rate.set("rates", " · ".join(khz(r) for r in rates) or "—")
+
+        self.read_volumes()
 
         # La escucha directa no se lee de ALSA (su caché miente, NOTAS.md):
         # los botones muestran lo que el panel puso.

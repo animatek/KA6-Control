@@ -88,3 +88,27 @@ señal: se puede quedar sin audio.
    driver 5.22, la tarjeta pasada a la VM y Wireshark/usbmon grabando lo que
    manda al cambiar cada opción. Las capturas se guardan fuera de Git.
 4. ¿Qué versión de firmware es la 0x0032 frente a los actualizadores 1.20 y 1.70?
+
+## Volumen (2026-12-09)
+
+La tarjeta **no tiene volumen por hardware**: en los descriptores, las Feature
+Units 10 (USB a salidas) y 11 (entradas a USB) no traen ningún control, y la 12
+solo los mutes de la escucha directa. El volumen es el de PipeWire: la propiedad
+`channelVolumes` de los nodos pro-output y pro-input, lineal, un valor por canal
+(AUX0-AUX5). Afecta a todo lo que pasa por la tarjeta, Bitwig (JACK) incluido.
+
+- **WirePlumber ya lo guarda** entre sesiones (`~/.local/state/wireplumber/stream-properties`).
+  El panel no guarda nada: lee y escribe en PipeWire, y se pone al día si se
+  cambia desde KDE.
+- `pw-cli set-param <id> Props '{ channelVolumes: [ ... ] }'` exige los 6 valores.
+  El panel solo cambia los canales cuyo fader se ha movido y deja el valor exacto
+  del resto (el fader va en pasos de 0,1 dB).
+- **El volumen de entrada no evita la saturación**: se aplica después del
+  conversor. Si un medidor de entrada llega a 0 dB, hay que bajar la ganancia en
+  el mando de la tarjeta o el nivel del aparato.
+- Los ids de nodo cambian si PipeWire se reinicia o la tarjeta se reconecta (pasó
+  el 2026-12-09 a las 11:24: desconexión USB sin error previo en el kernel). El
+  panel comprueba el nombre del nodo antes de leer o escribir.
+- Los medidores de salida leen el monitor del nodo, que va **antes** del volumen
+  (`monitorVolumes` a 1): enseñan lo que manda el ordenador, no lo que sale tras
+  el fader.

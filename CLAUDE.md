@@ -21,7 +21,8 @@ Empezado el 2026-12-09.
 - **Nada de DFU (actualizar firmware) sin un plan escrito y aprobado.** La tarjeta
   tiene interfaz DFU; un fallo ahí la puede dejar inservible.
 - **Antes de escribir un control nuevo, se prueba en el aparato y se apunta en
-  `NOTAS.md` qué hace.** Hasta ahora el panel solo escribe la escucha directa.
+  `NOTAS.md` qué hace.** En la tarjeta, el panel solo escribe la escucha directa;
+  el volumen de cada canal es el de PipeWire (`channelVolumes`), que ya guarda WirePlumber.
 - **La escucha directa no se lee de ALSA**: su caché no es el estado real. El panel
   guarda lo que puso en `~/.config/ka6-control/estado.json` y lo vuelve a aplicar
   al abrirse y al reconectar la tarjeta. Cada cambio escribe los dos canales de

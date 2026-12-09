@@ -274,3 +274,40 @@ def set_direct_monitor(card_id: str, pair: str, on: bool) -> bool:
         return False
     vals[a] = vals[b] = on
     return _cset(card_id, numid, vals)
+
+
+# --- Volumen por canal (PipeWire) -------------------------------------------
+#
+# La tarjeta no tiene volumen por hardware (sus Feature Units solo traen los
+# mutes de la escucha directa), así que el volumen es el de PipeWire: la
+# propiedad channelVolumes del nodo, lineal, un valor por canal AUX0-AUX5.
+# Afecta a todo lo que entra o sale por la tarjeta, clientes JACK incluidos.
+# WirePlumber ya la guarda entre sesiones (stream-properties): el panel no
+# guarda nada, lee y escribe en PipeWire.
+
+def node_id(name: str) -> int | None:
+    out = _run(["pw-cli", "info", name])
+    m = re.search(r"^\s*id:\s*(\d+)", out, re.M)
+    return int(m[1]) if m else None
+
+
+def read_channel_volumes(nid: int, name: str) -> list[float] | None:
+    """None si el nodo ya no existe o el id ahora es de otro nodo."""
+    try:
+        data = json.loads(_run(["pw-dump", str(nid)]) or "[]")
+        if data[0]["info"]["props"].get("node.name") != name:
+            return None
+        for p in data[0]["info"]["params"].get("Props", []):
+            if "channelVolumes" in p:
+                return [float(v) for v in p["channelVolumes"]]
+    except (json.JSONDecodeError, IndexError, KeyError, TypeError):
+        pass
+    return None
+
+
+def set_channel_volumes(nid: int, volumes: list[float]) -> bool:
+    vals = ", ".join(f"{max(0.0, min(1.0, v)):.6f}" for v in volumes)
+    r = subprocess.run(["pw-cli", "set-param", str(nid), "Props",
+                        f"{{ channelVolumes: [ {vals} ] }}"],
+                       capture_output=True, timeout=2)
+    return r.returncode == 0
