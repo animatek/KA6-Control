@@ -2,7 +2,8 @@
 
 Panel de control nativo para Linux de la **Native Instruments Komplete Audio 6
 mk1** (USB `17cc:1001`). NI dejó de desarrollarla y nunca hizo panel para Linux.
-Empezado el 2026-12-09.
+Empezado el 2026-12-09. **Repo público:** `animatek/KA6-Control` (desde el
+2026-12-09): nada de NI ni capturas USB, y nada que parezca oficial de NI.
 
 ## Lo que hay que saber antes de tocar nada
 
